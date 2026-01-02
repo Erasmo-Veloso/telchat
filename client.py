@@ -1,24 +1,35 @@
 import socket
 import threading
 
-HOST = "127.0.0.1"
-PORT = 6000
+class ChatClient:
+    def __init__(self, host, port, username):
+        self.host = host
+        self.port = port
+        self.username = username
+        self.sock = socket.socket()
+        self.sock.connect((host, port))
+        self.sock.send(username.encode())
+        self.callbacks = []
 
-username = input("Nome: ")
+        # Inicia thread de recepção
+        threading.Thread(target=self.listen, daemon=True).start()
 
-sock = socket.socket()
-sock.connect((HOST, PORT))
-sock.send(username.encode())
+    def send(self, msg):
+        self.sock.send(msg.encode())
 
-def receive():
-    while True:
-        try:
-            print(sock.recv(1024).decode(), end="")
-        except:
-            break
+    def listen(self):
+        while True:
+            try:
+                msg = self.sock.recv(1024).decode().strip()
+                if msg:
+                    for cb in self.callbacks:
+                        cb(msg)
+            except:
+                break
 
-threading.Thread(target=receive, daemon=True).start()
+    def on_message(self, callback):
+        """Adiciona callback quando uma mensagem chega"""
+        self.callbacks.append(callback)
 
-while True:
-    msg = input()
-    sock.send(msg.encode())
+    def close(self):
+        self.sock.close()
