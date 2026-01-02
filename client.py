@@ -4,12 +4,11 @@ import threading
 HOST = "127.0.0.1"
 PORT = 6000
 
-username = input("Seu nome: ")
+username = input("Nome: ")
 
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock = socket.socket()
 sock.connect((HOST, PORT))
-
-sock.send(f"[{username} entrou]\n".encode())
+sock.send(username.encode())
 
 def receive():
     while True:
@@ -22,4 +21,4 @@ threading.Thread(target=receive, daemon=True).start()
 
 while True:
     msg = input()
-    sock.send(f"{username}: {msg}\n".encode())
+    sock.send(msg.encode())

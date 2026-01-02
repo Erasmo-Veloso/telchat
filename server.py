@@ -12,10 +12,9 @@ def generate_group_id():
     return str(random.randint(1000, 9999))
 
 def broadcast(group_id, msg, sender=None):
-    groups[group_id]["history"].append(msg)
     for c in groups[group_id]["clients"]:
         if c != sender:
-            c.send(msg.encode())
+            c.send((msg + "\n").encode())
 
 def handle(client):
     username = client.recv(1024).decode().strip()
@@ -29,14 +28,16 @@ def handle(client):
             if not data:
                 break
 
-            if data.startswith("/"):
+            if "/" in data:
                 process_command(client, data)
+                  # Echo command back to client
             else:
                 group_id = clients[client]["group"]
-                if group_id:
-                    broadcast(group_id, f"{username}: {data}", client)
-                else:
+                if group_id is None:
                     client.send(b"Entre num grupo primeiro.\n")
+                else:
+                    broadcast(group_id, f"{username}: {data}", client)
+
         except:
             break
 
@@ -46,18 +47,22 @@ def process_command(client, cmd):
     parts = cmd.split()
     username = clients[client]["user"]
 
+    # CREATE
     if parts[0] == "/create":
         password = parts[1] if len(parts) > 1 else None
         gid = generate_group_id()
+
         groups[gid] = {
             "password": password,
             "owner": username,
             "clients": [client],
             "history": []
         }
-        clients[client]["group"] = gid
-        client.send(f"Grupo criado: {gid}\n".encode())
 
+        clients[client]["group"] = gid
+        client.send(f"Grupo criado e entrou: {gid}\n".encode())
+
+    # JOIN
     elif parts[0] == "/join":
         if len(parts) < 2:
             client.send(b"Uso: /join <id> [senha]\n")
@@ -77,21 +82,23 @@ def process_command(client, cmd):
         groups[gid]["clients"].append(client)
         clients[client]["group"] = gid
 
-        for msg in groups[gid]["history"]:
-            client.send((msg + "\n").encode())
-
+        client.send(f"Entrou no grupo {gid}\n".encode())
         broadcast(gid, f"[{username} entrou]", client)
 
+    # LEAVE
     elif parts[0] == "/leave":
         gid = clients[client]["group"]
         if gid:
             groups[gid]["clients"].remove(client)
-            broadcast(gid, f"[{username} saiu]")
             clients[client]["group"] = None
+            broadcast(gid, f"[{username} saiu]")
 
+    # LIST GROUPS
     elif parts[0] == "/groups":
+        if not groups:
+            client.send(b"Nenhum grupo criado\n")
         for gid in groups:
-            client.send(f"{gid}\n".encode())
+            client.send((gid + "\n").encode())
 
     else:
         client.send(b"Comando desconhecido\n")
