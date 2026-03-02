@@ -2,7 +2,7 @@ from textual.screen import Screen
 from textual.widgets import Input, Button, Static
 from textual.containers import Vertical, Horizontal
 
-from client.services.api_client import APIClient, APIError
+from client.services.api_client import APIClient, APIError, AuthenticationError, NetworkError
 from client.ui.screens.chat import ChatScreen
 from client.ui.widgets.sidebar import RoomSelected
 
@@ -67,6 +67,17 @@ class CreateRoomScreen(Screen):
         client = APIClient(token=token)
         try:
             room = await client.create_room(name, room_type=vis)
+        except AuthenticationError:
+            status.update("Sessão expirada — faça login novamente")
+            session = getattr(self.app, "session", None)
+            if session:
+                session.clear()
+            from client.ui.screens.login import LoginScreen
+            await self.app.switch_screen(LoginScreen())
+            return
+        except NetworkError as exc:
+            status.update(f"⚠ Erro de rede: {exc}")
+            return
         except APIError as exc:
             status.update(f"Failed to create room: {exc}")
             return

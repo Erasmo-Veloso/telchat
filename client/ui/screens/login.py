@@ -3,7 +3,7 @@ from textual.widgets import Input, Button, Static
 from textual.reactive import reactive
 from textual.containers import Vertical, Horizontal
 
-from client.services.api_client import APIClient, APIError
+from client.services.api_client import APIClient, APIError, NetworkError
 from client.ui.screens.chat import ChatScreen
 from client.ui.screens.register import RegisterScreen
 
@@ -52,6 +52,9 @@ class LoginScreen(Screen):
         client = APIClient()
         try:
             tokens = await client.login(email, password)
+        except NetworkError as exc:
+            status.update(f"⚠ Erro de rede: {exc}")
+            return
         except APIError as exc:
             status.update(f"Login failed: {exc}")
             return

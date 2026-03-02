@@ -7,6 +7,16 @@ class APIError(Exception):
     pass
 
 
+class AuthenticationError(APIError):
+    """Raised when the server returns 401 Unauthorized (token expired / invalid)."""
+    pass
+
+
+class NetworkError(APIError):
+    """Raised on connectivity issues (timeout, DNS, connection refused)."""
+    pass
+
+
 class APIClient:
     """REST API client using httpx.AsyncClient.
 
@@ -24,6 +34,35 @@ class APIClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
+    @staticmethod
+    def _raise_for_error(exc: Exception) -> None:
+        """Convert httpx exceptions into typed APIError subclasses."""
+        if isinstance(exc, httpx.HTTPStatusError):
+            status = exc.response.status_code
+            detail: Any = None
+            try:
+                detail = exc.response.json()
+            except Exception:
+                detail = exc.response.text
+            if status == 401:
+                raise AuthenticationError(
+                    f"Sessão expirada ou token inválido (401): {detail}"
+                ) from exc
+            raise APIError(f"HTTP {status}: {detail}") from exc
+
+        if isinstance(exc, httpx.TimeoutException):
+            raise NetworkError(
+                "Tempo limite excedido — o servidor não respondeu a tempo"
+            ) from exc
+        if isinstance(exc, httpx.ConnectError):
+            raise NetworkError(
+                "Não foi possível conectar ao servidor — verifique se está em execução"
+            ) from exc
+        if isinstance(exc, httpx.RequestError):
+            raise NetworkError(f"Erro de rede: {exc}") from exc
+
+        raise APIError(str(exc)) from exc
+
     async def login(self, email: str, password: str, timeout: float = 10.0) -> Dict[str, Optional[str]]:
         """Authenticate with the backend and return tokens.
 
@@ -34,16 +73,8 @@ class APIClient:
             try:
                 resp = await client.post(url, json={"email": email, "password": password})
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                # Provide useful message including body when available
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 data = resp.json()
@@ -66,15 +97,8 @@ class APIClient:
             try:
                 resp = await client.get(url)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 return resp.json()
@@ -92,15 +116,8 @@ class APIClient:
             try:
                 resp = await client.get(url)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 data = resp.json()
@@ -141,15 +158,8 @@ class APIClient:
             try:
                 resp = await client.get(url)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 data = resp.json()
@@ -177,15 +187,8 @@ class APIClient:
             try:
                 resp = await client.post(url, json=payload)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 data = resp.json()
@@ -206,15 +209,8 @@ class APIClient:
             try:
                 resp = await client.post(url, json=payload)
                 resp.raise_for_status()
-            except httpx.HTTPStatusError as exc:
-                detail = None
-                try:
-                    detail = exc.response.json()
-                except Exception:
-                    detail = exc.response.text
-                raise APIError(f"HTTP {exc.response.status_code}: {detail}") from exc
-            except httpx.RequestError as exc:
-                raise APIError(f"Request error: {exc}") from exc
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
 
             try:
                 data = resp.json()

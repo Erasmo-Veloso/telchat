@@ -38,9 +38,11 @@ Sidebar {
 /* Status bar (errors / info) */
 #status {
     height: auto;
-    max-height: 2;
-    color: $warning;
+    max-height: 3;
+    color: $error;
+    background: $surface;
     padding: 0 1;
+    text-style: bold;
 }
 
 /* Input pinned near bottom */

@@ -3,7 +3,7 @@ from textual.widgets import Header, Footer, Static, Input
 from textual.containers import Horizontal, Vertical
 from client.ui.widgets.message_list import MessageList
 from client.ui.widgets.sidebar import Sidebar, NewRoomRequested
-from client.services.api_client import APIClient, APIError
+from client.services.api_client import APIClient, APIError, AuthenticationError, NetworkError
 from client.services.websocket_client import WebSocketClient
 from client.models.message import Message
 from client.ui.widgets.sidebar import RoomSelected
@@ -28,6 +28,40 @@ class ChatScreen(Screen):
             return session.username or uname or uid[:8]
         return uname or (uid[:8] if uid else "???")
 
+    # ------------------------------------------------------------------
+    # Helpers — status feedback & auth expiry
+    # ------------------------------------------------------------------
+
+    def _show_status(self, text: str, *, auto_clear: float = 0) -> None:
+        """Update the #status widget. If *auto_clear* > 0 the message is
+        removed after that many seconds."""
+        try:
+            w = self.query_one("#status", Static)
+            w.update(text)
+        except Exception:
+            return
+        if auto_clear > 0:
+            self.set_timer(auto_clear, self._clear_status)
+
+    def _clear_status(self) -> None:
+        try:
+            self.query_one("#status", Static).update("")
+        except Exception:
+            pass
+
+    async def _handle_auth_expired(self) -> None:
+        """Clear session, close WS, and redirect to LoginScreen."""
+        session = getattr(self.app, "session", None)
+        if session is not None:
+            session.clear()
+        ws = getattr(self.app, "ws_client", None)
+        if ws is not None:
+            await ws.close()
+            self.app.ws_client = None  # type: ignore[attr-defined]
+        self._show_status("Sessão expirada — redirecionando para login…")
+        from client.ui.screens.login import LoginScreen
+        await self.app.switch_screen(LoginScreen())
+
     def compose(self):
         with Horizontal():
             yield Sidebar(id="sidebar")
@@ -51,19 +85,18 @@ class ChatScreen(Screen):
         except Exception:
             token = None
         client = APIClient(token=token)
-        status_widget = None
-        try:
-            status_widget = self.query_one("#status", Static)
-        except Exception:
-            status_widget = None
 
         # --- Fetch /me to get user info + rooms ---
         me_data = None
         try:
             me_data = await client.get_me()
+        except AuthenticationError:
+            await self._handle_auth_expired()
+            return
+        except NetworkError as exc:
+            self._show_status(f"⚠ Erro de rede: {exc}")
         except APIError as exc:
-            if status_widget is not None:
-                status_widget.update(f"Failed to fetch profile: {exc}")
+            self._show_status(f"Erro ao carregar perfil: {exc}")
 
         # Store user info in session
         if me_data and session is not None:
@@ -87,9 +120,14 @@ class ChatScreen(Screen):
             # Fallback: fetch rooms separately
             try:
                 rooms = await client.get_rooms()
+            except AuthenticationError:
+                await self._handle_auth_expired()
+                return
+            except NetworkError as exc:
+                self._show_status(f"⚠ Erro de rede ao buscar salas: {exc}")
+                rooms = None
             except APIError as exc:
-                if status_widget is not None:
-                    status_widget.update(f"Failed to fetch rooms: {exc}")
+                self._show_status(f"Erro ao buscar salas: {exc}")
                 rooms = None
 
         if rooms:
@@ -106,9 +144,14 @@ class ChatScreen(Screen):
         if active:
             try:
                 msgs = await client.get_room_messages(active, limit=50)
+            except AuthenticationError:
+                await self._handle_auth_expired()
+                return
+            except NetworkError as exc:
+                self._show_status(f"⚠ Erro de rede ao buscar mensagens: {exc}")
+                msgs = None
             except APIError as exc:
-                if status_widget is not None:
-                    status_widget.update(f"Failed to fetch room messages: {exc}")
+                self._show_status(f"Erro ao buscar mensagens: {exc}")
                 msgs = None
 
             if msgs and state is not None:
@@ -178,7 +221,14 @@ class ChatScreen(Screen):
         client = APIClient(token=token)
         try:
             msgs = await client.get_room_messages(room_id, limit=50)
-        except Exception:
+        except AuthenticationError:
+            await self._handle_auth_expired()
+            return
+        except NetworkError as exc:
+            self._show_status(f"⚠ Erro de rede: {exc}", auto_clear=5)
+            msgs = None
+        except APIError as exc:
+            self._show_status(f"Erro ao buscar mensagens: {exc}", auto_clear=5)
             msgs = None
 
         if msgs and state is not None:
@@ -239,6 +289,7 @@ class ChatScreen(Screen):
             token = None
         client = APIClient(token=token)
 
+        send_failed = False
         try:
             data = await client.send_message(room_id, content)
             # API returns the created message dict
@@ -248,19 +299,28 @@ class ChatScreen(Screen):
                 content=data.get("content", content),
                 timestamp=data.get("created_at"),
             )
-        except APIError as exc:
-            # Fallback: add locally so UI stays responsive
-            try:
-                status_widget = self.query_one("#status", Static)
-                status_widget.update(f"Send failed: {exc}")
-            except Exception:
-                pass
-            new_msg = Message(
-                id=str(uuid.uuid4()),
-                sender=getattr(getattr(self.app, "session", None), "username", None) or "me",
-                content=content,
-                timestamp=str(time.time()),
+            self._show_status("")  # clear any previous error
+        except AuthenticationError:
+            await self._handle_auth_expired()
+            return
+        except NetworkError as exc:
+            self._show_status(
+                f"⚠ Falha ao enviar (rede): {exc} — mensagem mantida no campo",
+                auto_clear=8,
             )
+            send_failed = True
+            new_msg = None
+        except APIError as exc:
+            self._show_status(
+                f"✖ Falha ao enviar: {exc} — mensagem mantida no campo",
+                auto_clear=8,
+            )
+            send_failed = True
+            new_msg = None
+
+        if send_failed:
+            # Keep the message text in the input so the user can retry
+            return
 
         # Append to state and refresh UI
         state.messages_by_room.setdefault(room_id, []).append(new_msg)
