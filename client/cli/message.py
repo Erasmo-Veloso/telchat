@@ -77,24 +77,42 @@ async def list_messages(room_name: str, limit: int) -> None:
         click.echo(f"  [{ts}] {uid}: {content}")
 
 
-# ── stubs (backend não suporta ainda) ────────────────────────────────
-
 @message.command("search")
 @click.argument("room_name")
 @click.argument("query")
+@click.option("--limit", default=20, show_default=True, help="Max results")
 @async_cmd
-async def search_messages(room_name: str, query: str) -> None:
-    """Search messages in a room (not yet supported by backend)."""
-    click.secho("⚠ Busca de mensagens ainda não implementada no backend.", fg="yellow")
+@handle_errors
+async def search_messages(room_name: str, query: str, limit: int) -> None:
+    """Search messages in a room.
+
+    Example: chat message search backend "deploy"
+    """
+    client = require_session()
+    room_id = await _resolve_room_id(client, room_name)
+    msgs = await client.search_messages(room_id, query, limit=limit)
+    if not msgs:
+        click.echo("Nenhuma mensagem encontrada.")
+        return
+    for m in msgs:
+        ts = _format_ts(m.get("created_at"))
+        uid = m.get("user_id", "?")[:8]
+        mid = m.get("id", "?")[:8]
+        content = m.get("content", "")
+        click.echo(f"  [{ts}] {uid} ({mid}): {content}")
 
 
 @message.command("delete")
 @click.argument("room_name")
 @click.argument("message_id")
 @async_cmd
+@handle_errors
 async def delete_message(room_name: str, message_id: str) -> None:
-    """Delete a message (not yet supported by backend)."""
-    click.secho("⚠ Exclusão de mensagens ainda não implementada no backend.", fg="yellow")
+    """Delete a message."""
+    client = require_session()
+    room_id = await _resolve_room_id(client, room_name)
+    await client.delete_message(room_id, message_id)
+    click.secho("✔ Mensagem apagada.", fg="green")
 
 
 @message.command("edit")
@@ -102,6 +120,13 @@ async def delete_message(room_name: str, message_id: str) -> None:
 @click.argument("message_id")
 @click.argument("new_content")
 @async_cmd
+@handle_errors
 async def edit_message(room_name: str, message_id: str, new_content: str) -> None:
-    """Edit a message (not yet supported by backend)."""
-    click.secho("⚠ Edição de mensagens ainda não implementada no backend.", fg="yellow")
+    """Edit a message.
+
+    Example: chat message edit backend <msg-id> "texto corrigido"
+    """
+    client = require_session()
+    room_id = await _resolve_room_id(client, room_name)
+    data = await client.edit_message(room_id, message_id, new_content)
+    click.secho("✔ Mensagem editada.", fg="green")

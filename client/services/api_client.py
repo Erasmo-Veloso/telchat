@@ -276,6 +276,269 @@ class APIClient:
                 resp.raise_for_status()
             except (httpx.HTTPStatusError, httpx.RequestError) as exc:
                 self._raise_for_error(exc)
+
+    # ------------------------------------------------------------------
+    # Auth – refresh
+    # ------------------------------------------------------------------
+
+    async def refresh_tokens(self, refresh_token: str, timeout: float = 10.0) -> Dict[str, Optional[str]]:
+        """Rotate tokens via POST /auth/refresh."""
+        url = f"{self.base_url}/auth/refresh"
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            try:
+                resp = await client.post(url, json={"refresh_token": refresh_token})
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                data = resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+            return {
+                "access_token": data.get("access_token"),
+                "refresh_token": data.get("refresh_token"),
+            }
+
+    # ------------------------------------------------------------------
+    # Users
+    # ------------------------------------------------------------------
+
+    async def search_users(self, query: str, timeout: float = 10.0) -> Any:
+        """Search users by username via GET /users?search=."""
+        url = f"{self.base_url}/users"
+        params = {"search": query}
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url, params=params)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def get_user(self, user_id: str, timeout: float = 10.0) -> Any:
+        """Get a user profile by id."""
+        url = f"{self.base_url}/users/{user_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def update_profile(self, *, username: str | None = None, email: str | None = None, timeout: float = 10.0) -> Any:
+        """Update own profile via PATCH /users/me."""
+        url = f"{self.base_url}/users/me"
+        payload: dict[str, str] = {}
+        if username is not None:
+            payload["username"] = username
+        if email is not None:
+            payload["email"] = email
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.patch(url, json=payload)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def change_password(self, current_password: str, new_password: str, timeout: float = 10.0) -> Any:
+        """Change own password via PATCH /users/me/password."""
+        url = f"{self.base_url}/users/me/password"
+        payload = {"current_password": current_password, "new_password": new_password}
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.patch(url, json=payload)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                return None  # 204 No Content
+
+    async def list_all_users(self, timeout: float = 10.0) -> Any:
+        """List all users (admin only) via GET /users/admin/all."""
+        url = f"{self.base_url}/users/admin/all"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def deactivate_user(self, user_id: str, timeout: float = 10.0) -> Any:
+        """Deactivate a user (admin) via PATCH /users/{id}/deactivate."""
+        url = f"{self.base_url}/users/{user_id}/deactivate"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.patch(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                return None
+
+    async def activate_user(self, user_id: str, timeout: float = 10.0) -> Any:
+        """Activate a user (admin) via PATCH /users/{id}/activate."""
+        url = f"{self.base_url}/users/{user_id}/activate"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.patch(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                return None
+
+    # ------------------------------------------------------------------
+    # Rooms – search, delete, members list, ban/unban
+    # ------------------------------------------------------------------
+
+    async def search_rooms(self, query: str, timeout: float = 10.0) -> Any:
+        """Search rooms by name via GET /rooms?search=."""
+        url = f"{self.base_url}/rooms"
+        params = {"search": query}
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url, params=params)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def delete_room(self, room_id: str, timeout: float = 10.0) -> None:
+        """Delete a room (owner only) via DELETE /rooms/{room_id}."""
+        url = f"{self.base_url}/rooms/{room_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.delete(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+
+    async def list_room_members(self, room_id: str, timeout: float = 10.0) -> Any:
+        """List members of a room via GET /rooms/{room_id}/members."""
+        url = f"{self.base_url}/rooms/{room_id}/members"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def ban_room_member(self, room_id: str, user_id: str, timeout: float = 10.0) -> Any:
+        """Ban a user from a room via POST /rooms/{room_id}/members/{user_id}/ban."""
+        url = f"{self.base_url}/rooms/{room_id}/members/{user_id}/ban"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.post(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                return None
+
+    async def unban_room_member(self, room_id: str, user_id: str, timeout: float = 10.0) -> None:
+        """Unban a user from a room via DELETE /rooms/{room_id}/members/{user_id}/ban."""
+        url = f"{self.base_url}/rooms/{room_id}/members/{user_id}/ban"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.delete(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+
+    # ------------------------------------------------------------------
+    # Messages – search, edit, delete
+    # ------------------------------------------------------------------
+
+    async def search_messages(self, room_id: str, query: str, limit: int = 50, timeout: float = 10.0) -> Any:
+        """Search messages in a room via GET /rooms/{room_id}/messages?search=."""
+        url = f"{self.base_url}/rooms/{room_id}/messages"
+        params: dict[str, Any] = {"search": query, "limit": limit}
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url, params=params)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                data = resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict) and "messages" in data:
+                return data["messages"]
+            return data
+
+    async def edit_message(self, room_id: str, message_id: str, content: str, timeout: float = 10.0) -> Any:
+        """Edit a message via PATCH /rooms/{room_id}/messages/{message_id}."""
+        url = f"{self.base_url}/rooms/{room_id}/messages/{message_id}"
+        payload = {"content": content}
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.patch(url, json=payload)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def delete_message(self, room_id: str, message_id: str, timeout: float = 10.0) -> None:
+        """Delete a message via DELETE /rooms/{room_id}/messages/{message_id}."""
+        url = f"{self.base_url}/rooms/{room_id}/messages/{message_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.delete(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+
     async def send_message(self, room_id: str, content: str, timeout: float = 10.0) -> Any:
         """Send a message to a room via POST /{room_id}/messages.
 

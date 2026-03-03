@@ -31,14 +31,13 @@ async def list_rooms() -> None:
 
 @room.command("create")
 @click.argument("name")
-@click.option("--private", "room_type", flag_value="private", default=False, help="Create a private room")
+@click.option("--private", "room_type", flag_value="private", default="public", help="Create a private room")
 @async_cmd
 @handle_errors
-async def create_room(name: str, room_type: str | bool) -> None:
+async def create_room(name: str, room_type: str) -> None:
     """Create a new room."""
-    rtype = room_type if isinstance(room_type, str) else "public"
     client = require_session()
-    data = await client.create_room(name, room_type=rtype)
+    data = await client.create_room(name, room_type=room_type)
     click.secho(f"✔ Sala criada: {data.get('name', name)} ({data.get('id', '?')})", fg="green")
 
 
@@ -50,15 +49,15 @@ async def list_members(name: str) -> None:
     """List members of a room (by room name)."""
     client = require_session()
     room_id = await _resolve_room_id(client, name)
-    # The /me endpoint returns rooms with roles, but listing all members
-    # of a room requires a dedicated endpoint that doesn't exist yet.
-    # For now show info from the room itself.
-    me = await client.get_me()
-    my_rooms = {r["id"]: r for r in me.get("rooms", [])}
-    info = my_rooms.get(room_id)
-    if info:
-        click.echo(f"Sala: {info.get('name')}  Tipo: {info.get('type')}  Seu role: {info.get('role')}")
-    click.secho("⚠ Listagem completa de membros ainda não suportada pelo backend.", fg="yellow")
+    members = await client.list_room_members(room_id)
+    if not members:
+        click.echo("Nenhum membro encontrado.")
+        return
+    for m in members:
+        uid = m.get("id", m.get("user_id", "?"))
+        uname = m.get("username", "?")
+        role = m.get("role", "")
+        click.echo(f"  {uname:<20} {role:<10} {uid}")
 
 
 @room.command("add")
@@ -87,40 +86,58 @@ async def remove_member(room_name: str, user_id: str) -> None:
     click.secho(f"✔ Usuário {user_id} removido da sala {room_name}", fg="green")
 
 
-# ── stubs (backend não suporta ainda) ────────────────────────────────
-
 @room.command("delete")
 @click.argument("name")
 @async_cmd
+@handle_errors
 async def delete_room(name: str) -> None:
-    """Delete a room (not yet supported by backend)."""
-    click.secho("⚠ Endpoint DELETE /rooms/{id} ainda não implementado no backend.", fg="yellow")
+    """Delete a room (owner only)."""
+    client = require_session()
+    room_id = await _resolve_room_id(client, name)
+    await client.delete_room(room_id)
+    click.secho(f"✔ Sala '{name}' apagada.", fg="green")
 
 
 @room.command("search")
 @click.argument("query")
 @async_cmd
+@handle_errors
 async def search_rooms(query: str) -> None:
-    """Search rooms by name (not yet supported by backend)."""
-    click.secho("⚠ Busca de salas ainda não implementada no backend.", fg="yellow")
+    """Search rooms by name."""
+    client = require_session()
+    results = await client.search_rooms(query)
+    if not results:
+        click.echo("Nenhuma sala encontrada.")
+        return
+    for r in results:
+        tag = f"[{r.get('type', '?')}]"
+        click.echo(f"  {r.get('name', '?'):<24} {tag:<12} {r.get('id', '?')}")
 
 
 @room.command("ban")
 @click.argument("room_name")
 @click.argument("user_id")
 @async_cmd
+@handle_errors
 async def ban_user(room_name: str, user_id: str) -> None:
-    """Ban a user from a room (not yet supported by backend)."""
-    click.secho("⚠ Ban de usuários ainda não implementado no backend.", fg="yellow")
+    """Ban a user from a room."""
+    client = require_session()
+    room_id = await _resolve_room_id(client, room_name)
+    await client.ban_room_member(room_id, user_id)
+    click.secho(f"✔ Usuário {user_id} banido da sala {room_name}.", fg="green")
 
 
 @room.command("unban")
 @click.argument("room_name")
 @click.argument("user_id")
 @async_cmd
+@handle_errors
 async def unban_user(room_name: str, user_id: str) -> None:
-    """Unban a user from a room (not yet supported by backend)."""
-    click.secho("⚠ Unban de usuários ainda não implementado no backend.", fg="yellow")
+    """Unban a user from a room."""
+    client = require_session()
+    room_id = await _resolve_room_id(client, room_name)
+    await client.unban_room_member(room_id, user_id)
+    click.secho(f"✔ Ban removido para {user_id} na sala {room_name}.", fg="green")
 
 
 # ── helpers ──────────────────────────────────────────────────────────

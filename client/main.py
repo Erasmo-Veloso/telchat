@@ -20,7 +20,7 @@ from client.state.session import Session
 from client.state.token_store import load_tokens
 
 # Import command groups & commands
-from client.cli.auth import login, logout, whoami
+from client.cli.auth import login, logout, whoami, register
 from client.cli.room import room
 from client.cli.user import user
 from client.cli.message import message
@@ -51,6 +51,7 @@ def cli(ctx: click.Context, room_name: str | None) -> None:
 cli.add_command(login)
 cli.add_command(logout)
 cli.add_command(whoami)
+cli.add_command(register)
 cli.add_command(room)
 cli.add_command(user)
 cli.add_command(message)

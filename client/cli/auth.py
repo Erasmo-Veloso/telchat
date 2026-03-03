@@ -1,4 +1,4 @@
-"""Auth commands: login, logout, whoami."""
+"""Auth commands: login, logout, whoami, register."""
 
 from __future__ import annotations
 
@@ -10,21 +10,38 @@ from client.state.token_store import save_tokens, clear_tokens
 
 
 @click.command()
-@click.option("-e", "--email", required=True, prompt=True, help="Email do usuário")
-@click.option(
-    "-p", "--password", required=True, prompt=True, hide_input=True,
-    help="Senha do usuário",
-)
+@click.option("-e", "--email", required=True, prompt="Email", help="Email do usuário")
 @async_cmd
 @handle_errors
-async def login(email: str, password: str) -> None:
+async def login(email: str) -> None:
     """Authenticate and persist session tokens."""
+    password = click.prompt("Password", hide_input=True)
     client = APIClient()
     tokens = await client.login(email, password)
     access = tokens.get("access_token", "")
     refresh = tokens.get("refresh_token", "")
     save_tokens(access, refresh)
     click.secho(f"✔ Autenticado como {email}", fg="green")
+
+
+@click.command()
+@click.option("-u", "--username", required=True, prompt="Username", help="Nome de utilizador (3-32 chars)")
+@click.option("-e", "--email", required=True, prompt="Email", help="Email do utilizador")
+@async_cmd
+@handle_errors
+async def register(username: str, email: str) -> None:
+    """Create a new account and persist session tokens."""
+    password = click.prompt("Password", hide_input=True)
+    password_confirm = click.prompt("Confirm password", hide_input=True)
+    if password != password_confirm:
+        click.secho("✖ As passwords não coincidem", fg="red", err=True)
+        raise SystemExit(1)
+    client = APIClient()
+    tokens = await client.register(username, email, password)
+    access = tokens.get("access_token", "")
+    refresh = tokens.get("refresh_token", "")
+    save_tokens(access, refresh)
+    click.secho(f"✔ Conta criada e autenticado como {username}", fg="green")
 
 
 @click.command()
