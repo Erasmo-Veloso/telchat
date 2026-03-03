@@ -6,6 +6,7 @@ from textual.containers import Vertical, Horizontal
 from client.services.api_client import APIClient, APIError, NetworkError
 from client.ui.screens.chat import ChatScreen
 from client.ui.screens.register import RegisterScreen
+from client.state.token_store import save_tokens
 
 
 class LoginScreen(Screen):
@@ -65,6 +66,9 @@ class LoginScreen(Screen):
             return
 
         session.set_tokens(tokens.get("access_token"), tokens.get("refresh_token"))
+        # Persist tokens so CLI commands work without re-login
+        if tokens.get("access_token") and tokens.get("refresh_token"):
+            save_tokens(tokens["access_token"], tokens["refresh_token"])
         status.update("Login successful")
 
         await self.app.push_screen(ChatScreen())

@@ -135,6 +135,13 @@ class ChatScreen(Screen):
             if state is not None:
                 state.rooms = list(rooms)
                 # auto-select first room if none active
+                # If --room was passed via CLI, select that room
+                default_room = getattr(self.app, "default_room", None)
+                if default_room:
+                    for r in rooms:
+                        if r.get("name") == default_room or r.get("id") == default_room:
+                            state.active_room = r["id"]
+                            break
                 if not state.active_room and rooms:
                     state.active_room = rooms[0]["id"]
 

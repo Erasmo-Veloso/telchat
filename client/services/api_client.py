@@ -197,6 +197,85 @@ class APIClient:
 
             return data
 
+    # ------------------------------------------------------------------
+    # Auth – register / logout / refresh
+    # ------------------------------------------------------------------
+
+    async def register(self, username: str, email: str, password: str, timeout: float = 10.0) -> Dict[str, Optional[str]]:
+        """Register a new user. Returns tokens on success."""
+        url = f"{self.base_url}/auth/register"
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            try:
+                resp = await client.post(url, json={
+                    "username": username, "email": email, "password": password,
+                })
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                data = resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+            return {
+                "access_token": data.get("access_token"),
+                "refresh_token": data.get("refresh_token"),
+            }
+
+    async def logout(self, refresh_token: str, timeout: float = 10.0) -> None:
+        """Revoke the refresh token on the server."""
+        url = f"{self.base_url}/auth/logout"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.post(url, json={"refresh_token": refresh_token})
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+
+    # ------------------------------------------------------------------
+    # Rooms – member management
+    # ------------------------------------------------------------------
+
+    async def get_room(self, room_id: str, timeout: float = 10.0) -> Any:
+        """Fetch a single room by id."""
+        url = f"{self.base_url}/rooms/{room_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def add_room_member(self, room_id: str, user_id: str, timeout: float = 10.0) -> Any:
+        """Add a user to a room. Requires owner/admin role."""
+        url = f"{self.base_url}/rooms/{room_id}/members/{user_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.post(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
+            try:
+                return resp.json()
+            except Exception:
+                raise APIError("Invalid JSON response from server")
+
+    async def remove_room_member(self, room_id: str, user_id: str, timeout: float = 10.0) -> None:
+        """Remove a user from a room."""
+        url = f"{self.base_url}/rooms/{room_id}/members/{user_id}"
+        headers = self._build_headers()
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
+            try:
+                resp = await client.delete(url)
+                resp.raise_for_status()
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                self._raise_for_error(exc)
     async def send_message(self, room_id: str, content: str, timeout: float = 10.0) -> Any:
         """Send a message to a room via POST /{room_id}/messages.
 
