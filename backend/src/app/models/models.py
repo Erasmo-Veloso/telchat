@@ -89,3 +89,12 @@ class Message(Base):
 
     room: Mapped["Room"] = relationship(back_populates="messages")
     user: Mapped["User"] = relationship(back_populates="messages")
+
+
+class RoomBan(Base):
+    __tablename__ = "room_bans"
+
+    user_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    room_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("rooms.id", ondelete="CASCADE"), primary_key=True)
+    banned_by: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"))
+    banned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.deps import get_current_user, get_db
-from app.models.models import Room, RoomMember, User
+from app.models.models import Room, RoomMember, User, RoomBan
 from app.schemas.rooms import RoomCreate, RoomResponse, RoomMemberResponse
 
 router = APIRouter()
@@ -28,15 +28,23 @@ async def create_room(
 
 @router.get("", response_model=list[RoomResponse])
 async def list_rooms(
+    search: str | None = Query(None, description="Search rooms by name"),
+    limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
+    query = (
         select(Room)
         .join(RoomMember, Room.id == RoomMember.room_id)
         .where(RoomMember.user_id == current_user.id)
-        .order_by(Room.created_at.desc())
     )
+    
+    if search:
+        search_pattern = f"%{search}%"
+        query = query.where(Room.name.ilike(search_pattern))
+    
+    query = query.order_by(Room.created_at.desc()).limit(limit)
+    result = await db.execute(query)
     return result.scalars().all()
 
 
@@ -123,3 +131,115 @@ async def _get_room_or_403(db: AsyncSession, room_id: str, user_id: str) -> Room
     if not room:
         raise HTTPException(status_code=403, detail="Room not found or access denied")
     return room
+
+
+@router.delete("/{room_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_room(
+    room_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete a room (owner only)."""
+    room = await _get_room_or_403(db, room_id, current_user.id)
+    
+    # Only owner can delete
+    membership_result = await db.execute(
+        select(RoomMember).where(RoomMember.room_id == room_id, RoomMember.user_id == current_user.id)
+    )
+    membership = membership_result.scalar_one_or_none()
+    if not membership or membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Only room owner can delete")
+    
+    await db.delete(room)
+    await db.commit()
+
+
+@router.get("/{room_id}/members", response_model=list[RoomMemberResponse])
+async def get_room_members(
+    room_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Get all members of a room."""
+    await _get_room_or_403(db, room_id, current_user.id)
+    
+    result = await db.execute(
+        select(RoomMember)
+        .where(RoomMember.room_id == room_id)
+        .order_by(RoomMember.joined_at.asc())
+    )
+    return result.scalars().all()
+
+
+@router.post("/{room_id}/members/{user_id}/ban", status_code=status.HTTP_204_NO_CONTENT)
+async def ban_member(
+    room_id: str,
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Ban a user from a room (owner/admin only)."""
+    room = await _get_room_or_403(db, room_id, current_user.id)
+    
+    # Check permissions
+    membership_result = await db.execute(
+        select(RoomMember).where(RoomMember.room_id == room_id, RoomMember.user_id == current_user.id)
+    )
+    membership = membership_result.scalar_one_or_none()
+    if not membership or membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    
+    # Check if user exists
+    target_user = await db.get(User, user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Check if already banned
+    existing_ban = await db.execute(
+        select(RoomBan).where(RoomBan.room_id == room_id, RoomBan.user_id == user_id)
+    )
+    if existing_ban.scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="User already banned from this room")
+    
+    # Remove member if they are a member
+    member_to_remove = await db.execute(
+        select(RoomMember).where(RoomMember.room_id == room_id, RoomMember.user_id == user_id)
+    )
+    rm = member_to_remove.scalar_one_or_none()
+    if rm:
+        await db.delete(rm)
+    
+    # Add ban
+    ban = RoomBan(user_id=user_id, room_id=room_id, banned_by=current_user.id)
+    db.add(ban)
+    await db.commit()
+
+
+@router.delete("/{room_id}/members/{user_id}/ban", status_code=status.HTTP_204_NO_CONTENT)
+async def unban_member(
+    room_id: str,
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Unban a user from a room (owner/admin only)."""
+    room = await _get_room_or_403(db, room_id, current_user.id)
+    
+    # Check permissions
+    membership_result = await db.execute(
+        select(RoomMember).where(RoomMember.room_id == room_id, RoomMember.user_id == current_user.id)
+    )
+    membership = membership_result.scalar_one_or_none()
+    if not membership or membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    
+    # Find and delete ban
+    ban_result = await db.execute(
+        select(RoomBan).where(RoomBan.room_id == room_id, RoomBan.user_id == user_id)
+    )
+    ban = ban_result.scalar_one_or_none()
+    if not ban:
+        raise HTTPException(status_code=404, detail="User is not banned from this room")
+    
+    await db.delete(ban)
+    await db.commit()
