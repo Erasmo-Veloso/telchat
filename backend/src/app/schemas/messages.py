@@ -10,6 +10,7 @@ class MessageResponse(BaseModel):
     id: str
     room_id: str
     user_id: str | None
+    username: str | None
     content: str
     created_at: datetime
 

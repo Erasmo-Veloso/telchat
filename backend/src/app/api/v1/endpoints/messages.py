@@ -2,6 +2,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.deps import get_current_user, get_db
@@ -22,7 +23,7 @@ async def get_messages(
 ):
     await _assert_member(db, room_id, current_user.id)
 
-    q = select(Message).where(Message.room_id == room_id)
+    q = select(Message).options(selectinload(Message.user)).where(Message.room_id == room_id)
     
     if search:
         search_pattern = f"%{search}%"
@@ -36,7 +37,13 @@ async def get_messages(
     q = q.order_by(Message.created_at.asc()).limit(limit)
 
     result = await db.execute(q)
-    return result.scalars().all()
+    messages = result.scalars().all()
+    
+    # Adicionar username manualmente de cada mensagem
+    for msg in messages:
+        msg.username = msg.user.username if msg.user else None
+    
+    return messages
 
 
 @router.post("/{room_id}/messages", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
@@ -56,6 +63,9 @@ async def post_message(
     db.add(msg)
     await db.commit()
     await db.refresh(msg)
+    
+    # Adicionar username ao objeto
+    msg.username = current_user.username
 
     # Broadcast via Redis Pub/Sub
     redis = request.app.state.redis
@@ -108,6 +118,9 @@ async def update_message(
     msg.content = body.content
     await db.commit()
     await db.refresh(msg)
+    
+    # Adicionar username ao objeto
+    msg.username = current_user.username
     
     # Broadcast update via Redis
     redis = request.app.state.redis
