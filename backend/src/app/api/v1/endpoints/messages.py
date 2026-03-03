@@ -33,7 +33,7 @@ async def get_messages(
         if pivot:
             q = q.where(Message.created_at < pivot.created_at)
     
-    q = q.order_by(Message.created_at.desc()).limit(limit)
+    q = q.order_by(Message.created_at.asc()).limit(limit)
 
     result = await db.execute(q)
     return result.scalars().all()
