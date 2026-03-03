@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 
-from app.core.deps import get_current_user, get_db
+from app.core.deps import get_current_user, get_db, get_admin_user
 from app.core.security import hash_password, verify_password
 from app.models.models import User
 from app.schemas.users import (
@@ -96,4 +96,52 @@ async def update_password(
         raise HTTPException(status_code=401, detail="Invalid current password")
 
     current_user.password_hash = hash_password(body.new_password)
+    await db.commit()
+
+
+# Admin endpoints
+
+
+@router.get("/admin/all", response_model=list[UserResponse])
+async def list_all_users(
+    limit: int = Query(100, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_admin_user),
+):
+    """List all users (admin only)."""
+    result = await db.execute(
+        select(User)
+        .order_by(User.created_at.desc())
+        .limit(limit)
+    )
+    return result.scalars().all()
+
+
+@router.patch("/{user_id}/deactivate", status_code=status.HTTP_204_NO_CONTENT)
+async def deactivate_user(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_admin_user),
+):
+    """Deactivate a user (admin only)."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    user.status = "inactive"
+    await db.commit()
+
+
+@router.patch("/{user_id}/activate", status_code=status.HTTP_204_NO_CONTENT)
+async def activate_user(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_admin_user),
+):
+    """Activate a user (admin only)."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    user.status = "active"
     await db.commit()
