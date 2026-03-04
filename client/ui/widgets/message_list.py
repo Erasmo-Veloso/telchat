@@ -1,46 +1,76 @@
-from textual.widget import Widget
-from rich.panel import Panel
+from textual.containers import VerticalScroll
+from textual.widgets import Static
 from rich.text import Text
 from typing import List
 
 from client.models.message import Message
 
 
-class MessageList(Widget):
-    """Message list widget that updates from `app.chat_state`.
+# ── Compact timestamp helper ──────────────────────────────────────────
+def _short_ts(raw: str | None) -> str:
+    """Return HH:MM from an ISO timestamp, or empty string."""
+    if not raw:
+        return ""
+    try:
+        return raw.split("T")[1][:5]
+    except Exception:
+        return raw[:5] if len(raw) >= 5 else raw
 
-    Use `await widget.refresh_view()` to pull latest messages from state
-    and update the displayed content. This avoids depending on a
-    ScrollView implementation which varies across Textual versions.
+
+class MessageList(VerticalScroll):
+    """Scrollable message list that auto-scrolls to latest message.
+
+    Use `await widget.refresh_view()` to rebuild the message list from
+    `app.chat_state`. Each message becomes its own `Static` child so
+    Textual handles real scrolling.
     """
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._text = ""
 
     async def refresh_view(self) -> None:
         state = getattr(self.app, "chat_state", None)
         if state is None:
-            self._text = "(no state)"
-            self.refresh()
+            await self.remove_children()
+            await self.mount(Static("(sem estado)"))
             return
 
         room = state.active_room
         msgs: List[Message] = state.get_room_messages(room, limit=200, offset=0)
 
+        await self.remove_children()
+
         if not msgs:
-            self._text = "(no messages)"
-            self.refresh()
+            await self.mount(Static("(sem mensagens)", classes="msg-empty"))
             return
 
-        lines = []
-        for m in msgs:
-            ts = f"[{m.timestamp}] " if m.timestamp else ""
-            lines.append(f"{ts}{m.sender}: {m.content}")
+        widgets: list[Static] = []
+        last_sender: str | None = None
 
-        self._text = "\n".join(lines[-200:])
-        self.refresh()
+        for m in msgs[-200:]:
+            ts = _short_ts(m.timestamp)
 
-    def render(self):
-        # Add a small title so the panel is visible even when empty
-        return Panel(Text(self._text or "(no messages)"), title="Messages")
+            if m.is_me:
+                # ── My messages: green accent ──
+                if last_sender != "__me__":
+                    header = Text()
+                    header.append("  Eu", style="bold green")
+                    header.append(f"  {ts}", style="dim green")
+                    widgets.append(Static(header, classes="msg-header-me"))
+                    last_sender = "__me__"
+                widgets.append(Static(
+                    Text(f"    {m.content}", style="green"),
+                    classes="msg-content-me",
+                ))
+            else:
+                # ── Others: cyan sender, white content ──
+                if last_sender != m.sender:
+                    header = Text()
+                    header.append(f"  {m.sender}", style="bold cyan")
+                    header.append(f"  {ts}", style="dim")
+                    widgets.append(Static(header, classes="msg-header"))
+                    last_sender = m.sender
+                widgets.append(Static(
+                    Text(f"    {m.content}"),
+                    classes="msg-content",
+                ))
+
+        await self.mount(*widgets)
+        self.scroll_end(animate=False)

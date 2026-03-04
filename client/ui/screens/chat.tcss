@@ -7,10 +7,28 @@ Horizontal {
 
 /* Sidebar: fixed width, right border */
 Sidebar {
-    width: 24;
+    width: 28;
     height: 100%;
     border-right: solid $primary;
     background: $surface;
+}
+
+/* User info block at top of sidebar */
+#user_info {
+    height: auto;
+    padding: 1 1;
+}
+
+/* Room search input (hidden by default, toggled by Ctrl+F) */
+#room_search {
+    height: 3;
+    margin: 0 1;
+}
+
+/* Room tree */
+#room_tree {
+    height: 1fr;
+    padding: 0;
 }
 
 /* Main column takes remaining width */
@@ -28,11 +46,26 @@ Sidebar {
     text-style: bold;
 }
 
-/* Message list: fills available vertical space, scrollable */
+/* Message list: fills available vertical space */
 #messages {
     height: 1fr;
-    overflow-y: auto;
     padding: 0 1;
+    border: round $primary;
+}
+
+/* Message item styles */
+.msg-header, .msg-header-me {
+    height: auto;
+    margin-top: 1;
+}
+
+.msg-content, .msg-content-me {
+    height: auto;
+}
+
+.msg-empty {
+    height: auto;
+    color: $text-muted;
 }
 
 /* Status bar (errors / info) */
@@ -45,9 +78,17 @@ Sidebar {
     text-style: bold;
 }
 
-/* Input pinned near bottom */
+/* Input near bottom */
 #input {
     height: 3;
-    dock: bottom;
     margin: 0 1;
+}
+
+/* Custom footer bar */
+#footer_bar {
+    height: 1;
+    dock: bottom;
+    background: $boost;
+    color: $text;
+    padding: 0 0;
 }

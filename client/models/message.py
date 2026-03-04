@@ -10,3 +10,4 @@ class Message:
     sender: str
     content: str
     timestamp: Optional[str] = None
+    is_me: bool = False
