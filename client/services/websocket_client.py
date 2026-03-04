@@ -225,6 +225,14 @@ class WebSocketClient:
         # Mark as unread if not the active room
         if msg_room != self._state.active_room:
             self._state.mark_unread(msg_room)
+            # Bell notification for messages in inactive rooms (not our own)
+            if not is_me:
+                import sys
+                try:
+                    sys.stdout.write("\a")
+                    sys.stdout.flush()
+                except Exception:
+                    pass
 
         # Notify listener (UI) immediately
         if self._on_message is not None:
