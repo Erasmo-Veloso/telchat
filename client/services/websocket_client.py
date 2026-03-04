@@ -45,12 +45,17 @@ class WebSocketClient:
         self,
         chat_state,
         token: str,
-        base_url: str = "ws://localhost:8000",
+        base_url: str | None = None,
         session=None,
         on_message: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._state = chat_state
         self._token = token
+        import os
+        if base_url is None:
+            server = os.environ.get("CHAT_SERVER_URL", "http://localhost:8000")
+            # Convert http(s) to ws(s)
+            base_url = server.replace("https://", "wss://").replace("http://", "ws://")
         self._base_url = base_url.rstrip("/")
         self._session = session  # Session object for resolving usernames
         self._on_message = on_message  # callback invoked after each new msg

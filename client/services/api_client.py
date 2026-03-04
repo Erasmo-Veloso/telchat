@@ -17,15 +17,25 @@ class NetworkError(APIError):
     pass
 
 
+def _default_api_url() -> str:
+    """Resolve the API base URL from env or use localhost default."""
+    import os
+    server = os.environ.get("CHAT_SERVER_URL", "http://localhost:8000")
+    return f"{server.rstrip('/')}/api/v1"
+
+
 class APIClient:
     """REST API client using httpx.AsyncClient.
 
     Methods perform network I/O and raise `APIError` on failures.
     Accepts an optional bearer token which will be attached to requests.
+
+    The server URL is read from the ``CHAT_SERVER_URL`` environment
+    variable (default: ``http://localhost:8000``).
     """
 
-    def __init__(self, base_url: str = "http://localhost:8000/api/v1", token: str | None = None):
-        self.base_url = base_url
+    def __init__(self, base_url: str | None = None, token: str | None = None):
+        self.base_url = base_url or _default_api_url()
         self.token = token
 
     def _build_headers(self) -> dict:

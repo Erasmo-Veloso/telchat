@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chat-turma"
+version = "0.1.0"
+description = "Cliente de chat de terminal — TUI + CLI com Textual & Click"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+    { name = "Erasmo Veloso" },
+]
+keywords = ["chat", "terminal", "tui", "cli", "textual"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Framework :: Textual",
+    "Intended Audience :: Education",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
+]
+dependencies = [
+    "textual>=0.40",
+    "click>=8.1",
+    "httpx>=0.25",
+    "websockets>=12.0",
+    "rich>=13.0",
+]
+
+[project.scripts]
+telchat = "client.main:main"
+
+[project.urls]
+Homepage = "https://github.com/Erasmo-Veloso/Terminal-chat"
+Repository = "https://github.com/Erasmo-Veloso/Terminal-chat"
+Issues = "https://github.com/Erasmo-Veloso/Terminal-chat/issues"
+
+[tool.setuptools]
+packages = [
+    "client",
+    "client.cli",
+    "client.models",
+    "client.services",
+    "client.state",
+    "client.ui",
+    "client.ui.screens",
+    "client.ui.widgets",
+]
+
+[tool.setuptools.package-dir]
+"client" = "."
+
+[tool.setuptools.package-data]
+"client.ui.screens" = ["*.tcss"]
