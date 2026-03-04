@@ -1,97 +1,222 @@
-"""Room commands: list, create, delete, members, add, remove, ban, unban, search."""
+"""Room commands: list, create, delete, info, leave, members, add, remove, ban, unban, search."""
 
 from __future__ import annotations
 
 import click
+from rich.console import Console
+from rich.table import Table
 
-from client.cli.helpers import async_cmd, handle_errors, require_session
+from client.cli.helpers import async_cmd, handle_errors, require_session, resolve_username
+from client.cli.completions import complete_room_names, complete_usernames
+
+console = Console()
 
 
 @click.group()
 def room() -> None:
-    """Manage chat rooms."""
+    """Gerir salas de chat.
+
+    \b
+    Exemplos:
+      chat room list
+      chat room create minha-sala
+      chat room info backend
+      chat room leave geral
+    """
 
 
-# ── implemented ──────────────────────────────────────────────────────
+# ── commands ─────────────────────────────────────────────────────────
 
 @room.command("list")
 @async_cmd
 @handle_errors
 async def list_rooms() -> None:
-    """List rooms you belong to."""
+    """Listar salas a que pertences."""
     client = require_session()
     rooms = await client.get_rooms()
     if not rooms:
         click.echo("Nenhuma sala encontrada.")
         return
+    table = Table(title="As tuas salas", show_lines=False)
+    table.add_column("Nome", style="bold cyan")
+    table.add_column("Tipo", style="dim")
+    table.add_column("ID", style="dim")
     for r in rooms:
-        tag = f"[{r.get('type', '?')}]"
-        click.echo(f"  {r['name']:<24} {tag:<12} {r['id']}")
+        table.add_row(r["name"], r.get("type", "?"), r["id"])
+    console.print(table)
 
 
 @room.command("create")
 @click.argument("name")
-@click.option("--private", "room_type", flag_value="private", default="public", help="Create a private room")
+@click.option("--private", "room_type", flag_value="private", default="public", help="Criar sala privada")
 @async_cmd
 @handle_errors
 async def create_room(name: str, room_type: str) -> None:
-    """Create a new room."""
+    """Criar uma nova sala.
+
+    \b
+    Exemplos:
+      chat room create backend
+      chat room create segredos --private
+    """
     client = require_session()
     data = await client.create_room(name, room_type=room_type)
     click.secho(f"✔ Sala criada: {data.get('name', name)} ({data.get('id', '?')})", fg="green")
 
 
+@room.command("info")
+@click.argument("name", shell_complete=complete_room_names)
+@async_cmd
+@handle_errors
+async def room_info(name: str) -> None:
+    """Mostrar detalhes de uma sala.
+
+    \b
+    Exemplos:
+      chat room info backend
+      chat room info <room-uuid>
+    """
+    client = require_session()
+    room_id = await _resolve_room_id(client, name)
+    data = await client.get_room(room_id)
+    members = await client.list_room_members(room_id)
+
+    table = Table(title=f"Sala: {data.get('name', name)}", show_lines=False)
+    table.add_column("Campo", style="bold")
+    table.add_column("Valor")
+    table.add_row("ID", data.get("id", "?"))
+    table.add_row("Nome", data.get("name", "?"))
+    table.add_row("Tipo", data.get("type", "?"))
+    table.add_row("Criada em", data.get("created_at", "?"))
+    table.add_row("Membros", str(len(members)) if members else "0")
+    console.print(table)
+
+    if members:
+        mt = Table(title="Membros", show_lines=False)
+        mt.add_column("Utilizador", style="bold cyan")
+        mt.add_column("Cargo", style="dim")
+        mt.add_column("Entrou em", style="dim")
+        for m in members:
+            uname = m.get("username", m.get("user_id", "?")[:8] if m.get("user_id") else "?")
+            mt.add_row(uname, m.get("role", ""), m.get("joined_at", "?"))
+        console.print(mt)
+
+
+@room.command("leave")
+@click.argument("name", shell_complete=complete_room_names)
+@click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
+@async_cmd
+@handle_errors
+async def leave_room(name: str, yes: bool) -> None:
+    """Sair de uma sala.
+
+    \b
+    Exemplos:
+      chat room leave geral
+      chat room leave backend -y
+    """
+    if not yes:
+        click.confirm(f"Queres sair da sala '{name}'?", abort=True)
+    client = require_session()
+    room_id = await _resolve_room_id(client, name)
+    me = await client.get_me()
+    my_id = me.get("id", "")
+    await client.remove_room_member(room_id, my_id)
+    click.secho(f"✔ Saíste da sala '{name}'.", fg="green")
+
+
 @room.command("members")
-@click.argument("name")
+@click.argument("name", shell_complete=complete_room_names)
 @async_cmd
 @handle_errors
 async def list_members(name: str) -> None:
-    """List members of a room (by room name)."""
+    """Listar membros de uma sala.
+
+    \b
+    Exemplos:
+      chat room members backend
+    """
     client = require_session()
     room_id = await _resolve_room_id(client, name)
     members = await client.list_room_members(room_id)
     if not members:
         click.echo("Nenhum membro encontrado.")
         return
+    table = Table(title=f"Membros de '{name}'", show_lines=False)
+    table.add_column("Utilizador", style="bold cyan")
+    table.add_column("Cargo", style="dim")
+    table.add_column("ID", style="dim")
     for m in members:
         uid = m.get("id", m.get("user_id", "?"))
-        uname = m.get("username", "?")
-        role = m.get("role", "")
-        click.echo(f"  {uname:<20} {role:<10} {uid}")
+        uname = m.get("username", uid[:8] if uid != "?" else "?")
+        table.add_row(uname, m.get("role", ""), uid)
+    console.print(table)
 
 
 @room.command("add")
-@click.argument("room_name")
-@click.argument("user_id")
+@click.argument("room_name", shell_complete=complete_room_names)
+@click.argument("username", shell_complete=complete_usernames)
 @async_cmd
 @handle_errors
-async def add_member(room_name: str, user_id: str) -> None:
-    """Add a user to a room (owner/admin only)."""
+async def add_member(room_name: str, username: str) -> None:
+    """Adicionar um utilizador a uma sala (owner/admin).
+
+    Aceita username ou UUID.
+
+    \b
+    Exemplos:
+      chat room add backend joao
+      chat room add backend <user-uuid>
+    """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
-    data = await client.add_room_member(room_id, user_id)
-    click.secho(f"✔ Usuário {user_id} adicionado à sala {room_name}", fg="green")
+    user_id = await resolve_username(client, username)
+    await client.add_room_member(room_id, user_id)
+    click.secho(f"✔ Utilizador '{username}' adicionado à sala '{room_name}'.", fg="green")
 
 
 @room.command("remove")
-@click.argument("room_name")
-@click.argument("user_id")
+@click.argument("room_name", shell_complete=complete_room_names)
+@click.argument("username", shell_complete=complete_usernames)
+@click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
 @async_cmd
 @handle_errors
-async def remove_member(room_name: str, user_id: str) -> None:
-    """Remove a user from a room."""
+async def remove_member(room_name: str, username: str, yes: bool) -> None:
+    """Remover um utilizador de uma sala.
+
+    Aceita username ou UUID.
+
+    \b
+    Exemplos:
+      chat room remove backend joao
+    """
+    if not yes:
+        click.confirm(f"Remover '{username}' da sala '{room_name}'?", abort=True)
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
+    user_id = await resolve_username(client, username)
     await client.remove_room_member(room_id, user_id)
-    click.secho(f"✔ Usuário {user_id} removido da sala {room_name}", fg="green")
+    click.secho(f"✔ Utilizador '{username}' removido da sala '{room_name}'.", fg="green")
 
 
 @room.command("delete")
-@click.argument("name")
+@click.argument("name", shell_complete=complete_room_names)
+@click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
 @async_cmd
 @handle_errors
-async def delete_room(name: str) -> None:
-    """Delete a room (owner only)."""
+async def delete_room(name: str, yes: bool) -> None:
+    """Apagar uma sala (apenas o dono).
+
+    \b
+    Exemplos:
+      chat room delete teste
+      chat room delete teste -y
+    """
+    if not yes:
+        click.confirm(
+            f"Tens a certeza que queres apagar a sala '{name}'? Esta ação é irreversível.",
+            abort=True,
+        )
     client = require_session()
     room_id = await _resolve_room_id(client, name)
     await client.delete_room(room_id)
@@ -103,41 +228,69 @@ async def delete_room(name: str) -> None:
 @async_cmd
 @handle_errors
 async def search_rooms(query: str) -> None:
-    """Search rooms by name."""
+    """Pesquisar salas por nome.
+
+    \b
+    Exemplos:
+      chat room search back
+    """
     client = require_session()
     results = await client.search_rooms(query)
     if not results:
         click.echo("Nenhuma sala encontrada.")
         return
+    table = Table(title=f"Resultados para '{query}'", show_lines=False)
+    table.add_column("Nome", style="bold cyan")
+    table.add_column("Tipo", style="dim")
+    table.add_column("ID", style="dim")
     for r in results:
-        tag = f"[{r.get('type', '?')}]"
-        click.echo(f"  {r.get('name', '?'):<24} {tag:<12} {r.get('id', '?')}")
+        table.add_row(r.get("name", "?"), r.get("type", "?"), r.get("id", "?"))
+    console.print(table)
 
 
 @room.command("ban")
-@click.argument("room_name")
-@click.argument("user_id")
+@click.argument("room_name", shell_complete=complete_room_names)
+@click.argument("username", shell_complete=complete_usernames)
+@click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
 @async_cmd
 @handle_errors
-async def ban_user(room_name: str, user_id: str) -> None:
-    """Ban a user from a room."""
+async def ban_user(room_name: str, username: str, yes: bool) -> None:
+    """Banir um utilizador de uma sala.
+
+    Aceita username ou UUID.
+
+    \b
+    Exemplos:
+      chat room ban backend troll123
+    """
+    if not yes:
+        click.confirm(f"Banir '{username}' da sala '{room_name}'?", abort=True)
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
+    user_id = await resolve_username(client, username)
     await client.ban_room_member(room_id, user_id)
-    click.secho(f"✔ Usuário {user_id} banido da sala {room_name}.", fg="green")
+    click.secho(f"✔ Utilizador '{username}' banido da sala '{room_name}'.", fg="green")
 
 
 @room.command("unban")
-@click.argument("room_name")
-@click.argument("user_id")
+@click.argument("room_name", shell_complete=complete_room_names)
+@click.argument("username", shell_complete=complete_usernames)
 @async_cmd
 @handle_errors
-async def unban_user(room_name: str, user_id: str) -> None:
-    """Unban a user from a room."""
+async def unban_user(room_name: str, username: str) -> None:
+    """Remover ban de um utilizador.
+
+    Aceita username ou UUID.
+
+    \b
+    Exemplos:
+      chat room unban backend joao
+    """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
+    user_id = await resolve_username(client, username)
     await client.unban_room_member(room_id, user_id)
-    click.secho(f"✔ Ban removido para {user_id} na sala {room_name}.", fg="green")
+    click.secho(f"✔ Ban removido para '{username}' na sala '{room_name}'.", fg="green")
 
 
 # ── helpers ──────────────────────────────────────────────────────────
