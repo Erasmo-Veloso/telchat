@@ -6,22 +6,23 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from client.cli.helpers import async_cmd, handle_errors, require_session, resolve_username
+from client.cli.helpers import async_cmd, handle_errors, require_session, resolve_username, inject_app_cmd
 from client.cli.completions import complete_usernames
+from client.constants import APP_CMD
 
 console = Console()
 
 
-@click.group()
-def user() -> None:
-    """Gerir o teu perfil e utilizadores.
+@click.group(help=f"""Gerir o teu perfil e utilizadores.
 
-    \b
-    Exemplos:
-      chat user show
-      chat user search joao
-      chat user update -u novo_nome
-    """
+\b
+Exemplos:
+  {APP_CMD} user show
+  {APP_CMD} user search joao
+  {APP_CMD} user update -u novo_nome
+""")
+def user() -> None:
+    pass
 
 
 # ── commands ─────────────────────────────────────────────────────────
@@ -60,20 +61,21 @@ async def show_user() -> None:
 @click.option("-e", "--email", default=None, help="Novo email")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def update_user(username: str | None, email: str | None) -> None:
     """Atualizar o teu perfil (username e/ou email).
 
     \b
     Exemplos:
-      chat user update -u novo_nome
-      chat user update -e novo@email.com
+      {cmd} user update -u novo_nome
+      {cmd} user update -e novo@email.com
     """
     if username is None and email is None:
         click.secho("Informa pelo menos --username ou --email.", fg="yellow")
         return
     client = require_session()
     data = await client.update_profile(username=username, email=email)
-    click.secho("✔ Perfil atualizado.", fg="green")
+    click.secho("Perfil atualizado.", fg="green")
     if data:
         click.echo(f"  Username: {data.get('username', '?')}")
         click.echo(f"  Email:    {data.get('email', '?')}")
@@ -82,35 +84,37 @@ async def update_user(username: str | None, email: str | None) -> None:
 @user.command("password")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def change_password() -> None:
     """Alterar a tua senha.
 
     \b
     Exemplos:
-      chat user password
+      {cmd} user password
     """
     current = click.prompt("Senha atual", hide_input=True)
     new_pw = click.prompt("Nova senha", hide_input=True)
     confirm = click.prompt("Confirmar nova senha", hide_input=True)
     if new_pw != confirm:
-        click.secho("✖ As senhas não coincidem.", fg="red")
+        click.secho("As senhas não coincidem.", fg="red")
         raise SystemExit(1)
     client = require_session()
     await client.change_password(current, new_pw)
-    click.secho("✔ Senha alterada com sucesso.", fg="green")
+    click.secho("Senha alterada com sucesso.", fg="green")
 
 
 @user.command("search")
 @click.argument("query")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def search_users(query: str) -> None:
     """Pesquisar utilizadores por username.
 
     \b
     Exemplos:
-      chat user search joao
-      chat user search mar
+      {cmd} user search joao
+      {cmd} user search mar
     """
     client = require_session()
     results = await client.search_users(query)
@@ -156,6 +160,7 @@ async def list_users() -> None:
 @click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def deactivate_user(username: str, yes: bool) -> None:
     """Desativar um utilizador (apenas admin).
 
@@ -163,21 +168,22 @@ async def deactivate_user(username: str, yes: bool) -> None:
 
     \b
     Exemplos:
-      chat user deactivate troll123
-      chat user deactivate troll123 -y
+      {cmd} user deactivate troll123
+      {cmd} user deactivate troll123 -y
     """
     if not yes:
         click.confirm(f"Desativar o utilizador '{username}'?", abort=True)
     client = require_session()
     user_id = await resolve_username(client, username)
     await client.deactivate_user(user_id)
-    click.secho(f"✔ Utilizador '{username}' desativado.", fg="green")
+    click.secho(f"Utilizador '{username}' desativado.", fg="green")
 
 
 @user.command("activate")
 @click.argument("username", shell_complete=complete_usernames)
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def activate_user(username: str) -> None:
     """Ativar um utilizador (apenas admin).
 
@@ -185,9 +191,9 @@ async def activate_user(username: str) -> None:
 
     \b
     Exemplos:
-      chat user activate joao
+      {cmd} user activate joao
     """
     client = require_session()
     user_id = await resolve_username(client, username)
     await client.activate_user(user_id)
-    click.secho(f"✔ Utilizador '{username}' ativado.", fg="green")
+    click.secho(f"Utilizador '{username}' ativado.", fg="green")

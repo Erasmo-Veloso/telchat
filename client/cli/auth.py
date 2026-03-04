@@ -6,7 +6,8 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from client.cli.helpers import async_cmd, handle_errors, require_session, get_refresh_token
+from client.cli.helpers import async_cmd, handle_errors, require_session, get_refresh_token, inject_app_cmd
+from client.constants import APP_CMD
 from client.services.api_client import APIClient
 from client.state.token_store import save_tokens, clear_tokens
 
@@ -17,12 +18,13 @@ console = Console()
 @click.option("-e", "--email", required=True, prompt="Email", help="Email do utilizador")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def login(email: str) -> None:
     """Autenticar e guardar sessão.
 
     \b
     Exemplos:
-      chat login -e user@example.com
+      {cmd} login -e user@example.com
     """
     password = click.prompt("Password", hide_input=True)
     client = APIClient()
@@ -30,7 +32,7 @@ async def login(email: str) -> None:
     access = tokens.get("access_token", "")
     refresh = tokens.get("refresh_token", "")
     save_tokens(access, refresh)
-    click.secho(f"✔ Autenticado como {email}", fg="green")
+    click.secho(f"Autenticado como {email}", fg="green")
 
 
 @click.command()
@@ -38,53 +40,56 @@ async def login(email: str) -> None:
 @click.option("-e", "--email", required=True, prompt="Email", help="Email do utilizador")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def register(username: str, email: str) -> None:
     """Criar conta nova e autenticar.
 
     \b
     Exemplos:
-      chat register -u joao -e joao@example.com
+      {cmd} register -u joao -e joao@example.com
     """
     password = click.prompt("Password", hide_input=True)
     password_confirm = click.prompt("Confirmar password", hide_input=True)
     if password != password_confirm:
-        click.secho("✖ As passwords não coincidem", fg="red", err=True)
+        click.secho("As passwords não coincidem", fg="red", err=True)
         raise SystemExit(1)
     client = APIClient()
     tokens = await client.register(username, email, password)
     access = tokens.get("access_token", "")
     refresh = tokens.get("refresh_token", "")
     save_tokens(access, refresh)
-    click.secho(f"✔ Conta criada e autenticado como {username}", fg="green")
+    click.secho(f"Conta criada e autenticado como {username}", fg="green")
 
 
 @click.command()
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def logout() -> None:
     """Terminar sessão e apagar tokens locais.
 
     \b
     Exemplos:
-      chat logout
+      {cmd} logout
     """
     client = require_session()
     rt = get_refresh_token()
     if rt:
         await client.logout(rt)
     clear_tokens()
-    click.secho("✔ Logout realizado.", fg="green")
+    click.secho("Logout realizado.", fg="green")
 
 
 @click.command()
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def whoami() -> None:
     """Mostrar o utilizador autenticado.
 
     \b
     Exemplos:
-      chat whoami
+      {cmd} whoami
     """
     client = require_session()
     me = await client.get_me()

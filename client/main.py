@@ -1,25 +1,14 @@
 """CLI entry-point para o chat TUI + comandos CLI.
 
-Uso:
-    chat                                 abrir a TUI (auto-login se sessão guardada)
-    chat --room NOME                     abrir a TUI diretamente numa sala
-    chat login -e EMAIL                  autenticar e guardar sessão
-    chat register -u USER -e EMAIL       criar conta nova
-    chat logout                          terminar sessão
-    chat whoami                          mostrar utilizador atual
-    chat room list | create | ...        gerir salas
-    chat user show | search | ...        gerir perfil/utilizadores
-    chat message send | list | ...       enviar e gerir mensagens
-
-Tab-completion (bash/zsh/fish):
-    Ativar com:  eval "$(_CHAT_COMPLETE=bash_source chat)"
-    Ou para zsh: eval "$(_CHAT_COMPLETE=zsh_source chat)"
+O nome do comando é definido em ``client.constants.APP_CMD``.
+Para alterar, edita essa constante e o entry-point em pyproject.toml.
 """
 
 from __future__ import annotations
 
 import click
 
+from client.constants import APP_CMD
 from client.app import ChatApp
 from client.state.session import Session
 from client.state.token_store import load_tokens
@@ -31,24 +20,23 @@ from client.cli.user import user
 from client.cli.message import message
 
 
-@click.group(invoke_without_command=True)
+@click.group(invoke_without_command=True, help=f"""Chat de terminal — TUI + CLI com Textual & Click.
+
+\b
+Sem subcomando abre a interface gráfica (TUI).
+Use os subcomandos para gerir salas, utilizadores e mensagens.
+
+\b
+Exemplos:
+  {APP_CMD}                         abrir a TUI
+  {APP_CMD} --room backend          abrir a TUI na sala 'backend'
+  {APP_CMD} login -e user@ex.com    autenticar
+  {APP_CMD} room list               listar as tuas salas
+  {APP_CMD} message send geral "olá"  enviar mensagem
+""")
 @click.option("--room", "room_name", default=None, help="Abrir a TUI diretamente numa sala")
 @click.pass_context
 def cli(ctx: click.Context, room_name: str | None) -> None:
-    """Chat de terminal — TUI + CLI com Textual & Click.
-
-    \b
-    Sem subcomando abre a interface gráfica (TUI).
-    Use os subcomandos para gerir salas, utilizadores e mensagens.
-
-    \b
-    Exemplos:
-      chat                         abrir a TUI
-      chat --room backend          abrir a TUI na sala 'backend'
-      chat login -e user@ex.com    autenticar
-      chat room list               listar as tuas salas
-      chat message send geral "olá"  enviar mensagem
-    """
     if ctx.invoked_subcommand is not None:
         return  # a subcommand will handle it
 
@@ -56,8 +44,8 @@ def cli(ctx: click.Context, room_name: str | None) -> None:
     tokens = load_tokens()
     if not tokens.get("access_token"):
         click.secho("\u2716 Não autenticado. Faz login primeiro:", fg="red", err=True)
-        click.echo("  chat login -e EMAIL", err=True)
-        click.echo("  chat register -u USER -e EMAIL", err=True)
+        click.echo(f"  {APP_CMD} login -e EMAIL", err=True)
+        click.echo(f"  {APP_CMD} register -u USER -e EMAIL", err=True)
         raise SystemExit(1)
 
     session = Session(

@@ -1,8 +1,7 @@
 """Persistent token storage for CLI sessions.
 
-Tokens are stored in a JSON file inside the user's config directory
-(``~/.config/chat-tui/tokens.json`` on Linux/macOS,
-``%APPDATA%/chat-tui/tokens.json`` on Windows).
+Tokens are stored in a JSON file inside the user's config directory.
+The directory name is configured in ``client.constants.APP_CONFIG_DIR``.
 
 The file is readable only by the current user (0o600 on POSIX).
 """
@@ -15,6 +14,8 @@ import stat
 from pathlib import Path
 from typing import Optional
 
+from client.constants import APP_CONFIG_DIR
+
 
 def _config_dir() -> Path:
     """Return the platform-appropriate config directory."""
@@ -22,7 +23,7 @@ def _config_dir() -> Path:
         base = os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
     else:
         base = os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
-    return Path(base) / "chat-tui"
+    return Path(base) / APP_CONFIG_DIR
 
 
 _TOKEN_FILE = _config_dir() / "tokens.json"

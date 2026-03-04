@@ -7,6 +7,7 @@ from client.ui.widgets.message_list import MessageList
 from client.ui.widgets.sidebar import Sidebar, RoomSelected
 from client.services.api_client import APIClient, APIError, AuthenticationError, NetworkError
 from client.services.websocket_client import WebSocketClient
+from client.constants import APP_CMD
 from client.models.message import Message
 import time
 
@@ -181,7 +182,7 @@ class ChatScreen(Screen):
             self.app.ws_client = None  # type: ignore[attr-defined]
         from client.state.token_store import clear_tokens
         clear_tokens()
-        self.app.exit(message="Sessão expirada. Faz login novamente: chat login -e EMAIL")
+        self.app.exit(message=f"Sessão expirada. Faz login novamente: {APP_CMD} login -e EMAIL")
 
     def compose(self):
         with Horizontal():
@@ -449,7 +450,7 @@ class ChatScreen(Screen):
             return
         except APIError as exc:
             self._show_status(
-                f"✖ Falha ao enviar: {exc} — mensagem mantida no campo",
+                f"Falha ao enviar: {exc} — mensagem mantida no campo",
                 auto_clear=8,
             )
             return

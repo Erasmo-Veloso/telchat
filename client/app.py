@@ -2,6 +2,7 @@ from textual.app import App
 from client.ui.screens.chat import ChatScreen
 from client.state.session import Session
 from client.state.chat_state import ChatState
+from client.constants import APP_CMD
 from client.services.api_client import APIClient, AuthenticationError
 from client.state.token_store import clear_tokens
 
@@ -13,7 +14,7 @@ class ChatApp(App):
 	handled exclusively via CLI commands (login / register).
 	"""
 
-	TITLE = "Chat TUI"
+	TITLE = APP_CMD.upper()
 
 	def __init__(self, session: Session, default_room: str | None = None, **kwargs):
 		super().__init__(**kwargs)
@@ -52,7 +53,7 @@ class ChatApp(App):
 			# Token expired/invalid — clear and exit
 			self.session.clear()
 			clear_tokens()
-			self.exit(message="Sessão expirada. Faça login novamente: python -m client.main login -e EMAIL")
+			self.exit(message=f"Sessão expirada. Faça login novamente: {APP_CMD} login -e EMAIL")
 		except Exception:
 			# Network error etc — still try ChatScreen, it will handle it
 			await self.push_screen(ChatScreen())

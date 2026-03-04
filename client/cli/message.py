@@ -6,22 +6,23 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from client.cli.helpers import async_cmd, handle_errors, require_session
+from client.cli.helpers import async_cmd, handle_errors, require_session, inject_app_cmd
 from client.cli.completions import complete_room_names
+from client.constants import APP_CMD
 
 console = Console()
 
 
-@click.group()
-def message() -> None:
-    """Enviar e gerir mensagens.
+@click.group(help=f"""Enviar e gerir mensagens.
 
-    \b
-    Exemplos:
-      chat message send backend "olá pessoal"
-      chat message list backend --limit 20
-      chat message search backend "deploy"
-    """
+\b
+Exemplos:
+  {APP_CMD} message send backend "olá pessoal"
+  {APP_CMD} message list backend --limit 20
+  {APP_CMD} message search backend "deploy"
+""")
+def message() -> None:
+    pass
 
 
 # ── helpers ──────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ async def _resolve_room_id(client, name: str) -> str:
     for r in rooms:
         if r.get("name") == name or r.get("id") == name:
             return r["id"]
-    click.secho(f"✖ Sala não encontrada: {name}", fg="red", err=True)
+    click.secho(f"Sala não encontrada: {name}", fg="red", err=True)
     raise SystemExit(1)
 
 
@@ -70,11 +71,11 @@ async def _resolve_message_id(client, room_id: str, partial_id: str) -> str:
         return matches[0]
     if len(matches) > 1:
         click.secho(
-            f"✖ ID ambíguo '{partial_id}' — corresponde a {len(matches)} mensagens. Usa mais caracteres.",
+            f"ID ambíguo '{partial_id}' — corresponde a {len(matches)} mensagens. Usa mais caracteres.",
             fg="red", err=True,
         )
         raise SystemExit(1)
-    click.secho(f"✖ Mensagem não encontrada: {partial_id}", fg="red", err=True)
+    click.secho(f"Mensagem não encontrada: {partial_id}", fg="red", err=True)
     raise SystemExit(1)
 
 
@@ -85,18 +86,19 @@ async def _resolve_message_id(client, room_id: str, partial_id: str) -> str:
 @click.argument("content")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def send_message(room_name: str, content: str) -> None:
     """Enviar uma mensagem para uma sala.
 
     \b
     Exemplos:
-      chat message send backend "Deploy feito"
-      chat message send geral "bom dia!"
+      {cmd} message send backend "Deploy feito"
+      {cmd} message send geral "bom dia!"
     """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
     await client.send_message(room_id, content)
-    click.secho("✔ Mensagem enviada.", fg="green")
+    click.secho("Mensagem enviada.", fg="green")
 
 
 @message.command("list")
@@ -105,14 +107,15 @@ async def send_message(room_name: str, content: str) -> None:
 @click.option("--before", "before_id", default=None, help="Buscar mensagens antes deste ID (paginação)")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def list_messages(room_name: str, limit: int, before_id: str | None) -> None:
     """Listar mensagens recentes de uma sala.
 
     \b
     Exemplos:
-      chat message list backend
-      chat message list backend --limit 50
-      chat message list backend --before <msg-id>
+      {cmd} message list backend
+      {cmd} message list backend --limit 50
+      {cmd} message list backend --before <msg-id>
     """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
@@ -149,7 +152,7 @@ async def list_messages(room_name: str, limit: int, before_id: str | None) -> No
         oldest = msgs[-1]  # msgs is still in API order (desc), so last = oldest
         oldest_id = oldest.get("id", "")
         if oldest_id:
-            click.echo(f"\n  💡 Para ver mais: chat message list {room_name} --before {oldest_id[:8]}")
+            click.echo(f"\n  💡 Para ver mais: {APP_CMD} message list {room_name} --before {oldest_id[:8]}")
 
 
 @message.command("search")
@@ -158,13 +161,14 @@ async def list_messages(room_name: str, limit: int, before_id: str | None) -> No
 @click.option("--limit", "-n", default=20, show_default=True, help="Máximo de resultados")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def search_messages(room_name: str, query: str, limit: int) -> None:
     """Pesquisar mensagens numa sala.
 
     \b
     Exemplos:
-      chat message search backend "deploy"
-      chat message search geral "reunião" --limit 5
+      {cmd} message search backend "deploy"
+      {cmd} message search geral "reunião" --limit 5
     """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
@@ -197,6 +201,7 @@ async def search_messages(room_name: str, query: str, limit: int) -> None:
 @click.option("-y", "--yes", is_flag=True, help="Confirmar sem perguntar")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def delete_message(room_name: str, message_id: str, yes: bool) -> None:
     """Apagar uma mensagem.
 
@@ -204,8 +209,8 @@ async def delete_message(room_name: str, message_id: str, yes: bool) -> None:
 
     \b
     Exemplos:
-      chat message delete backend a1b2c3d4
-      chat message delete backend a1b2c3d4 -y
+      {cmd} message delete backend a1b2c3d4
+      {cmd} message delete backend a1b2c3d4 -y
     """
     if not yes:
         click.confirm(f"Apagar mensagem '{message_id}'?", abort=True)
@@ -213,7 +218,7 @@ async def delete_message(room_name: str, message_id: str, yes: bool) -> None:
     room_id = await _resolve_room_id(client, room_name)
     full_id = await _resolve_message_id(client, room_id, message_id)
     await client.delete_message(room_id, full_id)
-    click.secho("✔ Mensagem apagada.", fg="green")
+    click.secho("Mensagem apagada.", fg="green")
 
 
 @message.command("edit")
@@ -222,6 +227,7 @@ async def delete_message(room_name: str, message_id: str, yes: bool) -> None:
 @click.argument("new_content")
 @async_cmd
 @handle_errors
+@inject_app_cmd
 async def edit_message(room_name: str, message_id: str, new_content: str) -> None:
     """Editar uma mensagem.
 
@@ -229,10 +235,10 @@ async def edit_message(room_name: str, message_id: str, new_content: str) -> Non
 
     \b
     Exemplos:
-      chat message edit backend a1b2c3d4 "texto corrigido"
+      {cmd} message edit backend a1b2c3d4 "texto corrigido"
     """
     client = require_session()
     room_id = await _resolve_room_id(client, room_name)
     full_id = await _resolve_message_id(client, room_id, message_id)
     await client.edit_message(room_id, full_id, new_content)
-    click.secho("✔ Mensagem editada.", fg="green")
+    click.secho("Mensagem editada.", fg="green")

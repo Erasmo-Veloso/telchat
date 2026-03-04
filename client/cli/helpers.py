@@ -16,10 +16,22 @@ from typing import Any, Callable, TypeVar
 
 import click
 
+from client.constants import APP_CMD
 from client.services.api_client import APIClient, APIError, AuthenticationError, NetworkError
 from client.state.token_store import load_tokens, save_tokens
 
 F = TypeVar("F", bound=Callable[..., Any])
+
+
+def inject_app_cmd(fn: F) -> F:
+    """Replace ``{cmd}`` placeholders in the function's docstring with APP_CMD.
+
+    Apply as the **innermost** decorator (closest to ``def``) so that
+    ``@wraps`` propagates the patched docstring to Click.
+    """
+    if fn.__doc__:
+        fn.__doc__ = fn.__doc__.replace("{cmd}", APP_CMD)
+    return fn
 
 
 def async_cmd(fn: F) -> F:
@@ -40,7 +52,7 @@ def require_session() -> APIClient:
     tokens = load_tokens()
     token = tokens.get("access_token")
     if not token:
-        click.secho("✖ Não autenticado. Execute:  chat login", fg="red", err=True)
+        click.secho(f"Não autenticado. Execute:  {APP_CMD} login", fg="red", err=True)
         sys.exit(1)
     return APIClient(token=token)
 
@@ -71,13 +83,13 @@ def handle_errors(fn: F) -> F:
                         return await fn(*args, **kwargs)
                 except Exception:
                     pass
-            click.secho("✖ Sessão expirada. Execute:  chat login", fg="red", err=True)
+            click.secho(f"Sessão expirada. Execute:  {APP_CMD} login", fg="red", err=True)
             sys.exit(1)
         except NetworkError as exc:
-            click.secho(f"✖ Erro de rede: {exc}", fg="red", err=True)
+            click.secho(f"Erro de rede: {exc}", fg="red", err=True)
             sys.exit(1)
         except APIError as exc:
-            click.secho(f"✖ Erro: {exc}", fg="red", err=True)
+            click.secho(f"Erro: {exc}", fg="red", err=True)
             sys.exit(1)
 
     return wrapper  # type: ignore[return-value]
@@ -104,5 +116,5 @@ async def resolve_username(client: APIClient, username_or_id: str) -> str:
         for u in results:
             if u.get("username", "").lower() == username_or_id.lower():
                 return u["id"]
-    click.secho(f"✖ Utilizador não encontrado: {username_or_id}", fg="red", err=True)
+    click.secho(f"Utilizador não encontrado: {username_or_id}", fg="red", err=True)
     raise SystemExit(1)
