@@ -1,14 +1,19 @@
-"""CLI entry-point for the chat TUI + CLI commands.
+"""CLI entry-point para o chat TUI + comandos CLI.
 
-Usage:
-    chat                                 open the TUI (auto-login if session persisted)
-    chat --room NAME                     open the TUI directly in a room
-    chat login -e EMAIL -p PASSWORD      authenticate and persist session
-    chat logout                          revoke session
-    chat whoami                          show current user
-    chat room list | create | ...        room management
-    chat user show | ...                 user management
-    chat message send | list | ...       messaging
+Uso:
+    chat                                 abrir a TUI (auto-login se sessão guardada)
+    chat --room NOME                     abrir a TUI diretamente numa sala
+    chat login -e EMAIL                  autenticar e guardar sessão
+    chat register -u USER -e EMAIL       criar conta nova
+    chat logout                          terminar sessão
+    chat whoami                          mostrar utilizador atual
+    chat room list | create | ...        gerir salas
+    chat user show | search | ...        gerir perfil/utilizadores
+    chat message send | list | ...       enviar e gerir mensagens
+
+Tab-completion (bash/zsh/fish):
+    Ativar com:  eval "$(_CHAT_COMPLETE=bash_source chat)"
+    Ou para zsh: eval "$(_CHAT_COMPLETE=zsh_source chat)"
 """
 
 from __future__ import annotations
@@ -27,21 +32,38 @@ from client.cli.message import message
 
 
 @click.group(invoke_without_command=True)
-@click.option("--room", "room_name", default=None, help="Open TUI directly in a room")
+@click.option("--room", "room_name", default=None, help="Abrir a TUI diretamente numa sala")
 @click.pass_context
 def cli(ctx: click.Context, room_name: str | None) -> None:
-    """Terminal chat client — TUI + CLI powered by Textual & Click."""
+    """Chat de terminal — TUI + CLI com Textual & Click.
+
+    \b
+    Sem subcomando abre a interface gráfica (TUI).
+    Use os subcomandos para gerir salas, utilizadores e mensagens.
+
+    \b
+    Exemplos:
+      chat                         abrir a TUI
+      chat --room backend          abrir a TUI na sala 'backend'
+      chat login -e user@ex.com    autenticar
+      chat room list               listar as tuas salas
+      chat message send geral "olá"  enviar mensagem
+    """
     if ctx.invoked_subcommand is not None:
         return  # a subcommand will handle it
 
-    # No subcommand → launch TUI
+    # No subcommand → launch TUI (requires prior authentication)
     tokens = load_tokens()
-    session: Session | None = None
-    if tokens.get("access_token"):
-        session = Session(
-            access_token=tokens["access_token"],
-            refresh_token=tokens.get("refresh_token"),
-        )
+    if not tokens.get("access_token"):
+        click.secho("\u2716 Não autenticado. Faz login primeiro:", fg="red", err=True)
+        click.echo("  chat login -e EMAIL", err=True)
+        click.echo("  chat register -u USER -e EMAIL", err=True)
+        raise SystemExit(1)
+
+    session = Session(
+        access_token=tokens["access_token"],
+        refresh_token=tokens.get("refresh_token"),
+    )
 
     app = ChatApp(session=session, default_room=room_name)
     app.run()
