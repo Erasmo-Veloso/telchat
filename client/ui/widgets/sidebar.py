@@ -1,6 +1,6 @@
 from textual.widget import Widget
-from textual.widgets import Static, Button
-from textual.containers import Vertical, Horizontal
+from textual.widgets import Static, Input, Tree
+from textual.containers import Vertical
 from textual.message import Message
 from textual.reactive import reactive
 from rich.text import Text
@@ -8,35 +8,37 @@ from rich.text import Text
 
 class RoomSelected(Message):
     def __init__(self, sender, room: str) -> None:
-        # Message base may not accept sender in constructor depending on
-        # Textual version; store sender explicitly and keep Message init
-        # parameterless.
         try:
             super().__init__()
         except TypeError:
-            # older/newer Textual variations
             super().__init__()
         self.sender = sender
         self.room = room
 
 
-class NewRoomRequested(Message):
-    def __init__(self, sender) -> None:
-        try:
-            super().__init__()
-        except TypeError:
-            super().__init__()
-        self.sender = sender
+# ── Category labels ──────────────────────────────────────────────────
+_TYPE_LABELS = {
+    "public": "Salas Públicas",
+    "private": "Salas Privadas",
+    "dm": "Mensagens Diretas",
+}
+
+_TYPE_ICONS = {
+    "public": "#",
+    "private": "🔒",
+    "dm": "@",
+}
+
+_TYPE_ORDER = ["public", "private", "dm"]
 
 
 class Sidebar(Widget):
-    """Sidebar widget showing user info, rooms and new-room action.
+    """Sidebar widget with tree-grouped rooms, unread badges and search.
 
-    - Does not call any API directly.
-    - Reads `self.app.chat_state` for room list, active room, unread markers
+    - Reads ``self.app.chat_state`` for room list, active room, unread markers
       and connection status.
-    - Emits `RoomSelected` and `NewRoomRequested` messages when actions
-      are triggered.
+    - Emits ``RoomSelected`` when a room is clicked.
+    - Ctrl+F (handled by ChatScreen) focuses the search input.
     """
 
     show_border = False
@@ -44,64 +46,186 @@ class Sidebar(Widget):
 
     def compose(self):
         yield Static("", id="user_info")
-        yield Button("[+] New Room", id="new_room")
-        yield Static("", id="rooms_label")
-        with Vertical(id="rooms"):
-            # room buttons will be mounted dynamically on mount/refresh
-            pass
+        yield Input(placeholder="Pesquisar sala…", id="room_search")
+        yield Tree("Salas", id="room_tree")
 
     async def on_mount(self) -> None:  # type: ignore[override]
+        # Hide search input by default (shown via Ctrl+F)
+        try:
+            self.query_one("#room_search", Input).display = False
+        except Exception:
+            pass
         await self.refresh_view()
 
-    async def refresh_view(self) -> None:
-        """Rebuild the rooms list from `app.chat_state`."""
+    # ── Search handling ──────────────────────────────────────────────
+
+    def show_search(self) -> None:
+        """Show and focus the search input."""
+        try:
+            inp = self.query_one("#room_search", Input)
+            inp.display = True
+            inp.value = ""
+            inp.focus()
+        except Exception:
+            pass
+
+    def hide_search(self) -> None:
+        """Hide search, clear filter and rebuild tree."""
+        try:
+            inp = self.query_one("#room_search", Input)
+            inp.display = False
+            inp.value = ""
+        except Exception:
+            pass
+
+    async def on_input_changed(self, event: Input.Changed) -> None:
+        """Filter rooms as the user types in the search box."""
+        if event.input.id == "room_search":
+            await self.refresh_view(filter_text=event.value.strip().lower())
+
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
+        """Enter on search → select first visible room; Escape handled via key binding."""
+        if event.input.id == "room_search":
+            # select first matched room
+            state = getattr(self.app, "chat_state", None)
+            if state is None:
+                return
+            query = event.value.strip().lower()
+            for room in state.rooms:
+                name = room.get("name", "").lower()
+                if not query or query in name:
+                    self.post_message(RoomSelected(self, room["id"]))
+                    self.hide_search()
+                    await self.refresh_view()
+                    return
+
+    def on_key(self, event) -> None:
+        """Escape closes search if open."""
+        if event.key == "escape":
+            try:
+                inp = self.query_one("#room_search", Input)
+                if inp.display:
+                    self.hide_search()
+                    self.call_later(self.refresh_view)
+                    event.prevent_default()
+                    event.stop()
+            except Exception:
+                pass
+
+    # ── Tree rebuild ─────────────────────────────────────────────────
+
+    async def refresh_view(self, filter_text: str = "") -> None:
+        """Rebuild the tree from ``app.chat_state``."""
         state = getattr(self.app, "chat_state", None)
-        user_info = self.query_one("#user_info", Static)
-        rooms_container = self.query_one("#rooms", Vertical)
+        user_info_w = self.query_one("#user_info", Static)
 
         if state is None:
-            user_info.update("(no state)")
+            user_info_w.update("(sem estado)")
             return
 
-        # user info and connection status
+        # User info + connection status
         session = getattr(self.app, "session", None)
         username = getattr(session, "username", None) or "guest"
         status = state.connection_status
-        status_symbol = {"connected": "●", "reconnecting": "○", "disconnected": "✖"}.get(status, "○")
-        user_info.update(Text(f"{username}\n{status_symbol} {status}"))
+        status_sym = {"connected": "●", "reconnecting": "○", "disconnected": "✖"}.get(status, "○")
+        status_color = {"connected": "green", "reconnecting": "yellow", "disconnected": "red"}.get(status, "red")
+        info = Text()
+        info.append(f"  {username}\n", style="bold")
+        info.append(f"  {status_sym} {status}", style=status_color)
+        user_info_w.update(info)
 
-        # clear existing room buttons
-        for child in list(rooms_container.children):
-            await child.remove()
+        # Rebuild tree
+        tree: Tree = self.query_one("#room_tree", Tree)
+        tree.clear()
+        tree.root.expand()
 
-        # create room buttons  — rooms are dicts {id, name, type}
+        # Group rooms by type
+        grouped: dict[str, list[dict]] = {}
         for room in state.rooms:
-            rid = room["id"]
-            rname = room.get("name", rid)
-            label = f"# {rname}"
-            if rid in state.unread_rooms:
-                label = f"{label}  •"
+            rtype = room.get("type", "public")
+            if rtype not in grouped:
+                grouped[rtype] = []
+            grouped[rtype].append(room)
 
-            btn = Button(label, id=f"room-{rid}")
-            # highlight active room via style/variant
-            if rid == state.active_room:
-                btn.variant = "primary"
-            await rooms_container.mount(btn)
+        for rtype in _TYPE_ORDER:
+            rooms = grouped.get(rtype, [])
+            if not rooms:
+                continue
 
-    async def on_button_pressed(self, event) -> None:  # type: ignore[override]
-        bid = getattr(event.button, "id", "")
-        if bid == "new_room":
-            # post_message is synchronous; do not await it
-            self.post_message(NewRoomRequested(self))
-            return
+            category_label = _TYPE_LABELS.get(rtype, rtype.capitalize())
+            branch = tree.root.add(category_label, expand=True)
 
-        if bid.startswith("room-"):
-            room_id = bid[len("room-"):]
-            # update chat_state active room (Sidebar doesn't call API)
-            state = getattr(self.app, "chat_state", None)
-            if state is not None:
-                state.set_active_room(room_id)
-            # post_message is synchronous; do not await it
-            self.post_message(RoomSelected(self, room_id))
-            # refresh own view to update highlights
-            await self.refresh_view()
+            icon = _TYPE_ICONS.get(rtype, "#")
+
+            for room in rooms:
+                rid = room["id"]
+                rname = room.get("name", rid)
+
+                # Apply search filter
+                if filter_text and filter_text not in rname.lower():
+                    continue
+
+                # Build label with unread badge
+                label = Text()
+                is_active = rid == state.active_room
+                unread = rid in state.unread_rooms
+
+                if is_active:
+                    label.append(f" {icon} {rname} ", style="bold reverse")
+                elif unread:
+                    label.append(f" {icon} {rname}", style="bold yellow")
+                    # Count unread messages (simple: count msgs after last read)
+                    unread_count = self._count_unread(state, rid)
+                    if unread_count > 0:
+                        label.append(f" ({unread_count})", style="bold yellow")
+                    else:
+                        label.append(" •", style="bold yellow")
+                else:
+                    label.append(f" {icon} {rname}", style="")
+
+                branch.add_leaf(label, data=rid)
+
+        # Also add any unknown types
+        for rtype, rooms in grouped.items():
+            if rtype not in _TYPE_ORDER:
+                branch = tree.root.add(rtype.capitalize(), expand=True)
+                icon = "#"
+                for room in rooms:
+                    rid = room["id"]
+                    rname = room.get("name", rid)
+                    if filter_text and filter_text not in rname.lower():
+                        continue
+                    label = Text()
+                    is_active = rid == state.active_room
+                    unread = rid in state.unread_rooms
+                    if is_active:
+                        label.append(f" {icon} {rname} ", style="bold reverse")
+                    elif unread:
+                        label.append(f" {icon} {rname} •", style="bold yellow")
+                    else:
+                        label.append(f" {icon} {rname}", style="")
+                    branch.add_leaf(label, data=rid)
+
+    @staticmethod
+    def _count_unread(state, room_id: str) -> int:
+        """Rough unread count — counts messages in state for a room that
+        arrived via WS (those not loaded from initial fetch don't carry a
+        read marker, so this is best-effort)."""
+        # For now we just return 0; the yellow dot is the primary indicator.
+        # A proper implementation would need a 'last_read_index' per room.
+        return 0
+
+    # ── Tree node click → select room ────────────────────────────────
+
+    async def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
+        """When a leaf node with room data is clicked, select that room."""
+        node = event.node
+        room_id = node.data
+        if room_id is None:
+            return  # category branch, not a room leaf
+
+        state = getattr(self.app, "chat_state", None)
+        if state is not None:
+            state.set_active_room(room_id)
+        self.post_message(RoomSelected(self, room_id))
+        await self.refresh_view()
