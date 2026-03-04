@@ -147,8 +147,31 @@ class ChatScreen(Screen):
         except Exception:
             pass
 
+    async def _try_refresh_token(self) -> bool:
+        """Attempt to refresh the access token. Returns True on success."""
+        session = getattr(self.app, "session", None)
+        if session is None or not session.refresh_token:
+            return False
+        try:
+            from client.services.api_client import APIClient
+            from client.state.token_store import save_tokens
+            client = APIClient()
+            new = await client.refresh_tokens(session.refresh_token)
+            at = new.get("access_token", "")
+            rt = new.get("refresh_token", "")
+            if at:
+                session.set_tokens(at, rt or session.refresh_token)
+                save_tokens(at, rt or "")
+                return True
+        except Exception:
+            pass
+        return False
+
     async def _handle_auth_expired(self) -> None:
-        """Clear session, close WS, and exit the app."""
+        """Try to refresh token; if that fails, clear session and exit."""
+        if await self._try_refresh_token():
+            self._show_status("🔄 Token renovado.", auto_clear=3)
+            return
         session = getattr(self.app, "session", None)
         if session is not None:
             session.clear()
@@ -158,7 +181,7 @@ class ChatScreen(Screen):
             self.app.ws_client = None  # type: ignore[attr-defined]
         from client.state.token_store import clear_tokens
         clear_tokens()
-        self.app.exit(message="Sessão expirada. Faça login novamente: python -m client.main login -e EMAIL")
+        self.app.exit(message="Sessão expirada. Faz login novamente: chat login -e EMAIL")
 
     def compose(self):
         with Horizontal():
