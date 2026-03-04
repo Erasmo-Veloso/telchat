@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import click
+from rich.console import Console
+from rich.table import Table
 
 from client.cli.helpers import async_cmd, handle_errors, require_session, get_refresh_token
 from client.services.api_client import APIClient
 from client.state.token_store import save_tokens, clear_tokens
 
+console = Console()
+
 
 @click.command()
-@click.option("-e", "--email", required=True, prompt="Email", help="Email do usuário")
+@click.option("-e", "--email", required=True, prompt="Email", help="Email do utilizador")
 @async_cmd
 @handle_errors
 async def login(email: str) -> None:
-    """Authenticate and persist session tokens."""
+    """Autenticar e guardar sessão.
+
+    \b
+    Exemplos:
+      chat login -e user@example.com
+    """
     password = click.prompt("Password", hide_input=True)
     client = APIClient()
     tokens = await client.login(email, password)
@@ -30,9 +39,14 @@ async def login(email: str) -> None:
 @async_cmd
 @handle_errors
 async def register(username: str, email: str) -> None:
-    """Create a new account and persist session tokens."""
+    """Criar conta nova e autenticar.
+
+    \b
+    Exemplos:
+      chat register -u joao -e joao@example.com
+    """
     password = click.prompt("Password", hide_input=True)
-    password_confirm = click.prompt("Confirm password", hide_input=True)
+    password_confirm = click.prompt("Confirmar password", hide_input=True)
     if password != password_confirm:
         click.secho("✖ As passwords não coincidem", fg="red", err=True)
         raise SystemExit(1)
@@ -48,28 +62,48 @@ async def register(username: str, email: str) -> None:
 @async_cmd
 @handle_errors
 async def logout() -> None:
-    """Revoke session and clear local tokens."""
+    """Terminar sessão e apagar tokens locais.
+
+    \b
+    Exemplos:
+      chat logout
+    """
     client = require_session()
     rt = get_refresh_token()
     if rt:
         await client.logout(rt)
     clear_tokens()
-    click.secho("✔ Logout realizado", fg="green")
+    click.secho("✔ Logout realizado.", fg="green")
 
 
 @click.command()
 @async_cmd
 @handle_errors
 async def whoami() -> None:
-    """Show the currently authenticated user."""
+    """Mostrar o utilizador autenticado.
+
+    \b
+    Exemplos:
+      chat whoami
+    """
     client = require_session()
     me = await client.get_me()
-    click.echo(f"ID:       {me.get('id', '?')}")
-    click.echo(f"Username: {me.get('username', '?')}")
-    click.echo(f"Email:    {me.get('email', '?')}")
-    click.echo(f"Status:   {me.get('status', '?')}")
+
+    table = Table(title="Sessão atual", show_lines=False)
+    table.add_column("Campo", style="bold")
+    table.add_column("Valor")
+    table.add_row("ID", me.get("id", "?"))
+    table.add_row("Username", me.get("username", "?"))
+    table.add_row("Email", me.get("email", "?"))
+    table.add_row("Status", me.get("status", "?"))
+    console.print(table)
+
     rooms = me.get("rooms", [])
     if rooms:
-        click.echo(f"Rooms:    {len(rooms)}")
+        rt = Table(title=f"Salas ({len(rooms)})", show_lines=False)
+        rt.add_column("Nome", style="bold cyan")
+        rt.add_column("Tipo", style="dim")
+        rt.add_column("Cargo", style="dim")
         for r in rooms:
-            click.echo(f"  - {r.get('name', '?')} ({r.get('type', '?')}) [{r.get('role', '?')}]")
+            rt.add_row(r.get("name", "?"), r.get("type", "?"), r.get("role", "?"))
+        console.print(rt)
