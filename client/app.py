@@ -1,34 +1,61 @@
 from textual.app import App
 from client.ui.screens.chat import ChatScreen
-from client.ui.screens.login import LoginScreen
 from client.state.session import Session
 from client.state.chat_state import ChatState
+from client.services.api_client import APIClient, AuthenticationError
+from client.state.token_store import clear_tokens
 
 
 class ChatApp(App):
 	"""Minimal Textual application shell for the chat TUI.
 
-	The app owns a `Session` instance which is shared with screens via
-	`self.session`.
-
-	If a pre-authenticated *session* is supplied (from CLI login), the app
-	skips LoginScreen and goes straight to ChatScreen.
+	The app requires a pre-authenticated *session*. Authentication is
+	handled exclusively via CLI commands (login / register).
 	"""
 
 	TITLE = "Chat TUI"
 
-	def __init__(self, session: Session | None = None, default_room: str | None = None, **kwargs):
+	def __init__(self, session: Session, default_room: str | None = None, **kwargs):
 		super().__init__(**kwargs)
-		self.session = session if session is not None else Session()
+		self.session = session
 		self.chat_state = ChatState()
 		self.ws_client = None  # WebSocketClient, created after login
 		self.default_room = default_room  # --room flag from CLI
 
 	async def on_mount(self) -> None:  # type: ignore[override]
-		if self.session.is_authenticated():
+		# Validate token before pushing ChatScreen
+		client = APIClient(token=self.session.access_token)
+		try:
+			me = await client.get_me()
+			# Token valid — populate session and go to chat
+			self.session.set_user(
+				user_id=me.get("id", ""),
+				username=me.get("username", ""),
+				email=me.get("email", ""),
+			)
+			# Validate --room if provided
+			if self.default_room:
+				user_rooms = me.get("rooms", [])
+				match = any(
+					r.get("name") == self.default_room or r.get("id") == self.default_room
+					for r in user_rooms
+				)
+				if not match:
+					self.notify(
+						f"Sala '{self.default_room}' não encontrada — abrindo sala padrão.",
+						severity="warning",
+						timeout=5,
+					)
+					self.default_room = None
 			await self.push_screen(ChatScreen())
-		else:
-			await self.push_screen(LoginScreen())
+		except AuthenticationError:
+			# Token expired/invalid — clear and exit
+			self.session.clear()
+			clear_tokens()
+			self.exit(message="Sessão expirada. Faça login novamente: python -m client.main login -e EMAIL")
+		except Exception:
+			# Network error etc — still try ChatScreen, it will handle it
+			await self.push_screen(ChatScreen())
 
 	async def on_unmount(self) -> None:
 		"""Clean up WS connections when the app exits."""

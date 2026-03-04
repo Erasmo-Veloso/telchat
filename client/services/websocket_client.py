@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Dict
+from typing import Callable, Dict, Optional
 
 try:
     from websockets.asyncio.client import connect as ws_connect
@@ -47,11 +47,13 @@ class WebSocketClient:
         token: str,
         base_url: str = "ws://localhost:8000",
         session=None,
+        on_message: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._state = chat_state
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._session = session  # Session object for resolving usernames
+        self._on_message = on_message  # callback invoked after each new msg
 
         # room_id -> running Task
         self._tasks: Dict[str, asyncio.Task] = {}
@@ -201,11 +203,13 @@ class WebSocketClient:
             else:
                 sender = uid[:8]
 
+        is_me = bool(self._session and uid == getattr(self._session, "user_id", None))
         msg = Message(
             id=data.get("id"),
             sender=sender,
             content=data.get("content", ""),
             timestamp=data.get("created_at"),
+            is_me=is_me,
         )
 
         # Update state (not UI) — deduplicate by message id
@@ -221,3 +225,10 @@ class WebSocketClient:
         # Mark as unread if not the active room
         if msg_room != self._state.active_room:
             self._state.mark_unread(msg_room)
+
+        # Notify listener (UI) immediately
+        if self._on_message is not None:
+            try:
+                self._on_message(msg_room)
+            except Exception:
+                pass
