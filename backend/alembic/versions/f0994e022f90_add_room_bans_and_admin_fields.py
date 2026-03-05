@@ -1,8 +1,8 @@
-"""add room_bans table
+"""add room_bans and admin fields
 
-Revision ID: 85210c7a4144
+Revision ID: f0994e022f90
 Revises: 364a142807c4
-Create Date: 2026-03-03 20:42:13.876352
+Create Date: 2026-03-05 17:11:48.743842
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '85210c7a4144'
+revision: str = 'f0994e022f90'
 down_revision: Union[str, Sequence[str], None] = '364a142807c4'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
