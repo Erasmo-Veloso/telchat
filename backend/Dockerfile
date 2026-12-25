@@ -1,22 +1,14 @@
-FROM python:3.13-slim
+# Build from the root of the repository:
+#   docker build -f backend/Dockerfile -t telchat-server .
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /telchat-server ./cmd/telchat-server
 
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-
-WORKDIR /app
-
-# Copy dependency files first (layer caching)
-COPY pyproject.toml ./
-COPY src ./src
-COPY alembic ./alembic
-COPY alembic.ini ./
-
-# Install dependencies with uv (no venv inside container — use system)
-RUN uv pip install --system -e .
-
-# Run migrations then start server
-COPY docker-entrypoint.sh /docker-entrypoint.sh
-RUN chmod +x /docker-entrypoint.sh
-
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /telchat-server /telchat-server
 EXPOSE 8000
-ENTRYPOINT ["/docker-entrypoint.sh"]
+ENTRYPOINT ["/telchat-server"]

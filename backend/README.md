@@ -1,214 +1,77 @@
-# Chat MVP Backend
+# telchat-server
 
-Backend para aplicação de chat em tempo real com WebSocket, autenticação JWT e suporte a múltiplas salas.
+API REST e WebSocket do telchat. Usa PostgreSQL para os dados e Redis Pub/Sub para distribuir as mensagens em tempo real.
 
-## 🏗️ Arquitetura
+## Início rápido
 
-**Stack:**
-
-- **FastAPI** - Web framework
-- **PostgreSQL 16** - Database
-- **Redis 7** - Cache e Pub/Sub
-- **SQLAlchemy** - ORM async
-- **Alembic** - Database migrations
-- **JWT (python-jose)** - Autenticação
-- **WebSocket** - Comunicação real-time
-- **Pydantic** - Validação de dados
-- **Bcrypt** - Hash de senhas
-
-**Estrutura de diretórios:**
-
-```
-src/app/
-├── main.py              # FastAPI app init
-├── api/
-│   └── v1/
-│       ├── router.py    # Router aggregator
-│       └── endpoints/   # API endpoints
-├── core/
-│   ├── config.py        # Configurações
-│   ├── deps.py          # Dependências
-│   ├── security.py      # JWT e hash
-│   └── logging.py       # Logging estruturado
-├── db/
-│   ├── session.py       # SQLAlchemy setup
-│   └── redis.py         # Redis conexão
-├── models/
-│   └── models.py        # SQLAlchemy models
-├── schemas/             # Pydantic schemas
-└── websocket/
-    └── router.py        # WebSocket handler
-```
-
-## 🚀 Início Rápido
-
-### Com Docker Compose (Recomendado)
+### Com Docker Compose
 
 ```bash
-# Build e start
-docker-compose up -d
-
-# Logs em tempo real
-docker-compose logs -f api
-
-# Parar
-docker-compose down
+cd backend
+docker compose up -d --build
+docker compose logs -f api
 ```
 
-A API está em `http://localhost:8000`
+A API fica em `http://localhost:8000`. Para apagar também os dados: `docker compose down -v`.
 
-### Localmente (macOS/Linux)
+### Localmente
 
-**Pré-requisitos:**
-
-- Python 3.13+
-- PostgreSQL 16 rodando
-- Redis 7 rodando
+Requer Go 1.26+, PostgreSQL 16 e Redis 7.
 
 ```bash
-# Setup
-python -m venv venv
-source venv/bin/activate  # ou: venv\Scripts\activate (Windows)
-pip install -e .
-
-# Database setup
-export DATABASE_URL="postgresql+asyncpg://chat:chat@localhost:5432/chat"
-alembic upgrade head
-
-# Run server
-uvicorn app.main:app --reload
+cd backend
+cp .env.example .env        # e ajustar
+go run ../cmd/telchat-server
 ```
 
-## 📊 Endpoints
+O servidor lê a configuração do ambiente e do ficheiro `.env` no diretório atual. O endereço muda-se com `-addr` (por omissão `:8000`).
 
-### Auth
+## Configuração
 
-- `POST /api/v1/auth/register` - Registrar usuário
-- `POST /api/v1/auth/login` - Login
-- `POST /api/v1/auth/refresh` - Refresh token
-- `POST /api/v1/auth/logout` - Logout
+| Variável | Por omissão | |
+|---|---|---|
+| `ENV` | `development` | Apenas informativo |
+| `DATABASE_URL` | `postgresql://chat:chat@localhost:5432/chat` | Também aceita `postgresql+asyncpg://` |
+| `REDIS_URL` | `redis://localhost:6379/0` | |
+| `JWT_SECRET` | `change-me-in-production` | **Obrigatório mudar em produção** |
+| `JWT_ALGORITHM` | `HS256` | `HS256`, `HS384` ou `HS512` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `30` | |
+| `MAX_MESSAGE_SIZE_BYTES` | `4096` | |
+| `CORS_ORIGINS` | `*` | Lista separada por vírgulas ou array JSON |
 
-### Rooms
+## Migrations
 
-- `POST /api/v1/rooms` - Criar sala
-- `GET /api/v1/rooms` - Listar salas do usuário
-- `GET /api/v1/rooms/{room_id}` - Detalhes da sala
-- `POST /api/v1/rooms/{room_id}/members/{user_id}` - Adicionar membro
-- `DELETE /api/v1/rooms/{room_id}/members/{user_id}` - Remover membro
+São aplicadas automaticamente no arranque. Estão em `internal/server/migrations/`, com nomes `NNNN_<revisão>.sql`; para criar uma nova, basta acrescentar um ficheiro com o número seguinte.
 
-### Messages
+A revisão atual fica na tabela `alembic_version`, a mesma que o antigo backend em Python usava, pelo que as bases de dados criadas por ele continuam a funcionar sem alterações.
 
-- `GET /api/v1/rooms/{room_id}/messages` - Listar mensagens
-- `POST /api/v1/rooms/{room_id}/messages` - Postar mensagem
+## Endpoints
+
+Todos sob `/api/v1`, com o cabeçalho `Authorization: Bearer <access_token>`, exceto `register`, `login` e `refresh`.
+
+| | |
+|---|---|
+| `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Sessões |
+| `GET /auth/me` | Perfil e salas do utilizador |
+| `GET /users?search=`, `GET /users/{id}` | Procurar utilizadores |
+| `PATCH /users/me`, `PATCH /users/me/password` | Alterar o perfil |
+| `GET /users/admin/all`, `PATCH /users/{id}/activate`, `…/deactivate` | Administração |
+| `POST /rooms`, `GET /rooms`, `GET /rooms/{id}`, `DELETE /rooms/{id}` | Salas |
+| `GET /rooms/{id}/members` | Membros |
+| `POST`, `DELETE /rooms/{id}/members/{user_id}` | Adicionar, remover |
+| `POST`, `DELETE /rooms/{id}/members/{user_id}/ban` | Banir, remover ban |
+| `GET`, `POST /rooms/{id}/messages` | Listar (`search`, `before`, `limit`), enviar |
+| `PATCH`, `DELETE /rooms/{id}/messages/{message_id}` | Editar, apagar |
+
+Fora de `/api/v1`: `GET /health`, documentação em `/docs` e `/redoc`, e a especificação em `/openapi.json`. Esta é um ficheiro mantido à mão (`internal/server/openapi.json`): deve ser atualizado quando a API mudar.
 
 ### WebSocket
 
-- `WS /ws/rooms/{room_id}?token=<jwt>` - Conexão WebSocket para room
+`/ws/rooms/{id}?token=<access_token>` envia os eventos de uma sala aos seus membros:
 
-## 🔐 Autenticação
-
-Header obrigatório:
-
+```jsonc
+{"id": "…", "room_id": "…", "user_id": "…", "username": "…", "content": "…", "created_at": "…"}  // nova mensagem
+{"type": "message_updated", "id": "…", "room_id": "…", "content": "…", "updated_at": "…"}
+{"type": "message_deleted", "id": "…", "room_id": "…"}
 ```
-Authorization: Bearer <access_token>
-```
-
-Tokens JWT com expiração:
-
-- **Access Token**: 15 minutos
-- **Refresh Token**: 30 dias
-
-## 🌍 Environment Variables
-
-```env
-ENV=development                          # development | production
-DATABASE_URL=postgresql+asyncpg://...    # Connection string
-REDIS_URL=redis://localhost:6379/0       # Redis connection
-JWT_SECRET=change-me-in-production       # JWT signing key
-JWT_ALGORITHM=HS256                      # JWT algorithm
-ACCESS_TOKEN_EXPIRE_MINUTES=15           # Access token TTL
-REFRESH_TOKEN_EXPIRE_DAYS=30             # Refresh token TTL
-MAX_MESSAGE_SIZE_BYTES=4096              # Max message size
-CORS_ORIGINS=*                           # CORS allowed origins
-```
-
-## 📝 Database Migrations
-
-```bash
-# Check status
-alembic current
-alembic history
-
-# Create new migration (auto)
-alembic revision --autogenerate -m "Description"
-
-# Apply migrations
-alembic upgrade head
-
-# Rollback
-alembic downgrade -1  # Descer 1 versão
-alembic downgrade base  # Voltar ao início
-```
-
-## 🧪 Testing
-
-```bash
-# Run tests
-pytest
-
-# With coverage
-pytest --cov=app
-
-# Watch mode
-pytest-watch
-```
-
-## 🔗 API Documentation
-
-- Swagger UI: `http://localhost:8000/docs`
-- ReDoc: `http://localhost:8000/redoc`
-- Health check: `http://localhost:8000/health`
-
-## 🔧 Troubleshooting
-
-**"Connection refused" ao rodar localmente:**
-
-```bash
-# Verifique se PostgreSQL e Redis estão rodando
-# macOS (com Homebrew):
-brew services list
-
-# Linux (systemd):
-systemctl status postgresql redis-server
-```
-
-**Migrations fail:**
-
-```bash
-# Reset database (desenvolvimento apenas!)
-alembic downgrade base
-alembic upgrade head
-```
-
-**WebSocket auth fails:**
-
-- Verifique se o token JWT é válido
-- URL deve incluir `?token=<jwt>`
-
-## 📦 Deployment
-
-```bash
-# Build image
-docker build -t chat-api .
-
-# Run container
-docker run -p 8000:8000 \
-  -e DATABASE_URL="..." \
-  -e REDIS_URL="..." \
-  -e JWT_SECRET="..." \
-  chat-api
-```
-
-## 📄 License
-
-MIT
